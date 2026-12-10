@@ -118,6 +118,13 @@ const PlaceMenu = (h: H, m: AppModel) => {
   )
 }
 
+/** Same FNV hue as data/presence.ts, so one person has one colour everywhere. */
+const userHue = (id: string) => {
+  let h = 2166136261
+  for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619) }
+  return (h >>> 0) % 360
+}
+
 export const TopBar = (h: H, m: AppModel) => {
   const orgs = m.orgs as Rows
   const org = orgs.find((o) => o.id === m.orgId)
@@ -139,7 +146,7 @@ export const TopBar = (h: H, m: AppModel) => {
       h.span.key(u.id).class("here-dot", u.isMe && "here-me").attr("title", `${u.name}${u.isMe ? " (you)" : ""}`)
         .attr("style", `--hue:${u.hue}`).children(String(u.name).slice(0, 1).toUpperCase()))),
     h.div.class("topnav user").children(
-      h.button.class("avatar").attr("aria-label", "Account").attr("title", m.auth.email ?? "Account")
+      h.button.class("avatar").attr("style", `--hue:${userHue(m.auth.userId ?? "")}`).attr("aria-label", "Account").attr("title", m.auth.email ?? "Account")
         .on("click", AppMessage.ToggledUserMenu()).children(initial),
       m.userMenuOpen && h.div.class("menu menu-right").children(
         h.span.class("menu-note").children(m.auth.email ?? ""),

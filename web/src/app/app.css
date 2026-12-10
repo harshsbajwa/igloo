@@ -178,3 +178,4 @@ input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px 
 .menu.place { min-width: 280px; max-width: 340px; }
 .popover { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); margin-top: 4px; }
 .visiting { color: #fff; font-weight: 600; }
+.avatar { background: hsl(var(--hue), 65%, 58%); color: #fff; } .avatar:hover { background: hsl(var(--hue), 65%, 52%); }
