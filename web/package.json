@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "tsc --noEmit -p tsconfig.json",
-    "deploy": "vite build && wrangler deploy"
+    "deploy": "vite build && cf deploy"
   },
   "dependencies": {
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@6679263",
@@ -19,6 +19,10 @@
     "@types/three": "^0.187.0",
     "typescript": "^6",
     "vite": "^8",
-    "wrangler": "^4"
-  }
+    "cf": "latest"
+  },
+  "trustedDependencies": [
+    "esbuild",
+    "workerd"
+  ]
 }
