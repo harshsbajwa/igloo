@@ -3,6 +3,7 @@ import { ThreeRenderer } from "@effect/ui-three/ThreeRenderer"
 import { Effect, Schema } from "effect"
 import * as THREE from "three"
 import { PALETTE } from "./palette.ts"
+import { DOOR_ANGLE, DOOR_POSITION, FIRE_POSITION, GUEST_SPOT, WALK_RADIUS } from "./room.ts"
 import type { DenBubble, DenHandoff, DenHuman, DenPet } from "./schema.ts"
 import {
   bubbleTexture,
@@ -25,10 +26,10 @@ import {
 } from "./sprites.ts"
 
 /** Walkable floor: a disc, minus the shelf area at the back, minus obstacles. */
-const FLOOR_R = 4.7
+const FLOOR_R = WALK_RADIUS
 const BACK_Z = -3.3
 export const OBSTACLES: ReadonlyArray<readonly [number, number, number]> = [
-  [3.7, 2.4, 0.95] // fire
+  [FIRE_POSITION.x, FIRE_POSITION.z, 0.95] // fire
 ]
 
 const constrain = (p: THREE.Vector3) => {
@@ -113,9 +114,8 @@ const easeOutBack = (x: number) => {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2)
 }
 
-export const DOOR = new THREE.Vector3(6.15, 0, -1.0)
-export const OUTSIDE = new THREE.Vector3(8.6, 0, -1.5)
-const GUEST_SPOT = new THREE.Vector3(1.9, 0, 1.3)
+const DOOR = DOOR_POSITION
+const OUTSIDE = DOOR_POSITION.clone().add(new THREE.Vector3(Math.sin(DOOR_ANGLE), 0, Math.cos(DOOR_ANGLE)).multiplyScalar(3))
 
 const BUBBLE_MS = 5000
 
@@ -578,7 +578,6 @@ export const Handoffs = FrameLoop.step(
         if (!sceneSet && node.parent instanceof THREE.Scene) {
           sceneSet = true
           node.parent.background = new THREE.Color(PALETTE.night)
-          node.parent.fog = new THREE.Fog(PALETTE.night, 26, 52)
         }
         for (const h of args().handoffs as ReadonlyArray<DenHandoff>) {
           if (seen.has(h.id)) continue

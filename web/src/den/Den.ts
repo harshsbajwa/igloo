@@ -3,15 +3,16 @@ import * as ThreeCanvas from "@effect/ui-three/ThreeCanvas"
 import * as THREE from "three"
 import { DenEvents, DenMessage, DenModel, DenProps } from "./schema.ts"
 import type { DenHuman, DenPet } from "./schema.ts"
-import { DOOR, Flicker, Handoffs, HumanLife, IceBlocks, Orbit, PetLife } from "./steps.ts"
+import { Handoffs, HumanLife, Orbit, PetLife } from "./steps.ts"
+import { FLOOR_RADIUS, ROOM_CAMERA, SHELF_SLOTS, roomView } from "./room.ts"
 import { hash, shadowTexture } from "./sprites.ts"
 import { PALETTE, snapHue } from "./palette.ts"
 
 export * from "./schema.ts"
 
-const SHELF_Y = 1.1
-const SHELF_TOP = SHELF_Y + 0.09
 const MAX_MEMORIES = 40
+/** Pull the room camera back so the whole floor fits beside the 380px panel. */
+const ZOOM = 1.22
 
 const petHue = (pet: DenPet) => snapHue(pet.appearance.hue, hash(pet.id))
 
@@ -103,32 +104,28 @@ export const Den = Three.component({
     const shown = memories.slice(0, MAX_MEMORIES)
     const snowballs = shown.map((m, i) => {
       const w = Math.max(0, Math.min(1, m.warmth))
-      const r = 0.09 + 0.13 * Math.sqrt(w)
-      const col = Math.floor(i / 2)
-      const row = i % 2
-      const x = -3.23 + col * 0.34 + row * 0.1
-      const z = row === 0 ? -4.95 : -4.3
+      const r = 0.09 + 0.12 * Math.sqrt(w)
+      const slot = SHELF_SLOTS[i]!
       const melting = w < 0.25
       return h.group.key(m.id).set({ name: `mem-${m.id}` }).children(
         melting
-          ? h.mesh.set({ position: [x, SHELF_TOP + 0.006, z], rotation: [-Math.PI / 2, 0, 0] }).children(
-            h.circleGeometry.args(0.1 + (0.25 - w) * 0.75, 10),
+          ? h.mesh.set({ position: [slot.x, slot.y + 0.006, slot.z], rotation: [-Math.PI / 2, 0, 0] }).children(
+            h.circleGeometry.args(0.1 + (0.25 - w) * 0.6, 16),
             h.meshBasicMaterial.set({ color: "#8fd0ff", transparent: true, opacity: 0.55, depthWrite: false })
           )
           : h.group,
         h.mesh
-          .set({ position: [x, SHELF_TOP + r * 0.85, z], scale: [1, melting ? 0.7 : 1, 1] })
+          .set({ position: [slot.x, slot.y + r * (melting ? 0.7 : 1), slot.z], scale: [1, melting ? 0.7 : 1, 1] })
           .on("click", DenMessage.ClickedMemory({ id: m.id }))
           .children(
-            h.icosahedronGeometry.args(r, 1),
+            h.sphereGeometry.args(r, 20, 14),
             h.meshStandardMaterial.set({
               color: "#f6fbff",
-              flatShading: true,
-              roughness: 0.5,
+              roughness: 0.6,
               emissive: "#ffb347",
-              emissiveIntensity: w * w * 1.1,
+              emissiveIntensity: w * w * 0.9,
               transparent: true,
-              opacity: 0.4 + 0.6 * Math.min(1, w * 3)
+              opacity: 0.45 + 0.55 * Math.min(1, w * 3)
             })
           )
       )
@@ -137,91 +134,22 @@ export const Den = Three.component({
     return h.group
       .onMount(Handoffs({ handoffs }))
       .children(
-        // ---- light: warm key from the fire (below), cool fill from the sky through the dome
-        h.hemisphereLight.set({ color: "#d6e8ff", groundColor: "#b4cbe6", intensity: 1.35 }),
-        h.directionalLight.set({ position: [-3, 9, 6], intensity: 0.5, color: "#dbe9ff" }),
+        roomView(h, (p: Three.PointerPayload) => {
+          let x = p.hit.point.x
+          let z = Math.max(-3.4, p.hit.point.z)
+          const r = Math.hypot(x, z)
+          const max = FLOOR_RADIUS - 1.7
+          if (r > max) {
+            x *= max / r
+            z *= max / r
+          }
+          return DenMessage.ClickedFloor({ x, z })
+        }),
         h.perspectiveCamera
-          .set({ position: [0, 8.8, 11.4], rotation: [-0.62, 0, 0], fov: 40, near: 0.5, far: 80 })
-          .onMount(Orbit({ dist: 11.4, height: 8.8, lookY: 0.3 }))
+          .set({ position: [0, ROOM_CAMERA.position[1] * ZOOM, ROOM_CAMERA.position[2] * ZOOM], rotation: [-0.4, 0, 0], fov: ROOM_CAMERA.fov, near: 0.5, far: 80 })
+          .onMount(Orbit({ dist: ROOM_CAMERA.position[2] * ZOOM, height: ROOM_CAMERA.position[1] * ZOOM, lookY: ROOM_CAMERA.target[1] }))
           .makeDefault(),
-
-        // ---- dome (inside faces; the near wall is culled so we see in)
-        h.mesh.onMount(IceBlocks({})).children(
-          h.sphereGeometry.args(6.6, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2),
-          h.meshStandardMaterial.set({ color: "#ffffff", flatShading: true, side: THREE.BackSide, roughness: 0.7, emissive: PALETTE.iceMid, emissiveIntensity: 0.4 })
-        ),
-        // ---- floor (click to walk)
-        h.mesh
-          .set({ rotation: [-Math.PI / 2, 0, 0] })
-          .on("click", (p: Three.PointerPayload) => {
-            let x = p.hit.point.x
-            let z = Math.max(-3.4, p.hit.point.z)
-            const r = Math.hypot(x, z)
-            if (r > 4.9) {
-              x *= 4.9 / r
-              z *= 4.9 / r
-            }
-            return DenMessage.ClickedFloor({ x, z })
-          })
-          .children(h.circleGeometry.args(6.6, 28), flat("#ffffff", { roughness: 0.6, emissive: PALETTE.iceMid, emissiveIntensity: 0.5 })),
-
-        // ---- the snow outside, with a few far-off igloos (neighbors)
-        h.mesh.set({ position: [0, -0.03, 0], rotation: [-Math.PI / 2, 0, 0] }).children(
-          h.circleGeometry.args(40, 24),
-          flat(PALETTE.snow, { roughness: 0.9 })
-        ),
-        ...[[16, -9, 1.6], [-17, -12, 2.2], [13, -17, 1.3]].map(([x, z, r], i) =>
-          h.mesh.key(`far${i}`).set({ position: [x!, 0, z!] }).children(
-            h.sphereGeometry.args(r!, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2),
-            flat(PALETTE.ice, { emissive: PALETTE.iceMid, emissiveIntensity: 0.3 })
-          )
-        ),
-
-        // ---- door arch
-        h.group
-          .set({ position: [DOOR.x, 0, DOOR.z], rotation: [0, Math.atan2(-DOOR.x, -DOOR.z), 0] })
-          .children(
-            h.mesh.set({ position: [0, 1, 0] }).children(h.torusGeometry.args(1.0, 0.2, 5, 10, Math.PI), flat(PALETTE.ice)),
-            h.mesh.set({ position: [-1.0, 0.5, 0] }).children(h.boxGeometry.args(0.4, 1.0, 0.45), flat(PALETTE.ice)),
-            h.mesh.set({ position: [1.0, 0.5, 0] }).children(h.boxGeometry.args(0.4, 1.0, 0.45), flat(PALETTE.ice)),
-            h.mesh.set({ position: [0, 0.5, -0.25] }).children(
-              h.planeGeometry.args(2.0, 1.0),
-              h.meshBasicMaterial.set({ color: PALETTE.night, side: THREE.DoubleSide })
-            ),
-            h.mesh.set({ position: [0, 1.0, -0.25] }).children(
-              h.circleGeometry.args(1.0, 10, 0, Math.PI),
-              h.meshBasicMaterial.set({ color: PALETTE.night, side: THREE.DoubleSide })
-            )
-          ),
-
-        // ---- campfire: the warm key light
-        h.group.set({ position: [3.7, 0, 2.4] }).onMount(Flicker({ base: 30 })).children(
-          ...Array.from({ length: 7 }, (_, i) => {
-            const a = (i / 7) * Math.PI * 2
-            return h.mesh.key(`st${i}`).set({ position: [Math.cos(a) * 0.55, 0.1, Math.sin(a) * 0.55] }).children(
-              h.icosahedronGeometry.args(0.17, 0), flat(PALETTE.iceShadow)
-            )
-          }),
-          h.group.set({ name: "flames", position: [0, 0.05, 0] }).children(
-            h.mesh.set({ position: [0, 0.3, 0] }).children(
-              h.coneGeometry.args(0.3, 0.7, 5),
-              h.meshStandardMaterial.set({ color: PALETTE.fire, emissive: PALETTE.fireDeep, emissiveIntensity: 1.2, flatShading: true })
-            ),
-            h.mesh.set({ position: [0.05, 0.22, 0.05] }).children(
-              h.coneGeometry.args(0.17, 0.45, 5),
-              h.meshStandardMaterial.set({ color: "#ffd9a0", emissive: PALETTE.fire, emissiveIntensity: 1.4, flatShading: true })
-            )
-          ),
-          h.pointLight.set({ name: "glow", position: [0, 1.0, 0], color: PALETTE.fire, intensity: 30, distance: 14, decay: 1.7 })
-        ),
-
-        // ---- memory shelf
-        h.group.children(
-          h.mesh.set({ position: [0, SHELF_Y, -4.6] }).children(h.boxGeometry.args(7.4, 0.18, 1.15), flat(PALETTE.ice)),
-          h.mesh.set({ position: [-3.3, SHELF_Y / 2, -4.6] }).children(h.boxGeometry.args(0.4, SHELF_Y, 0.9), flat(PALETTE.iceMid)),
-          h.mesh.set({ position: [3.3, SHELF_Y / 2, -4.6] }).children(h.boxGeometry.args(0.4, SHELF_Y, 0.9), flat(PALETTE.iceMid)),
-          ...snowballs
-        ),
+        ...snowballs,
 
         // ---- pets
         ...pets.map((p) => petView(p)),
