@@ -16,10 +16,11 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0",
     "@types/three": "^0.187.0",
+    "cf": "latest",
     "typescript": "^6",
-    "vite": "^8",
-    "cf": "latest"
+    "vite": "^8"
   },
   "trustedDependencies": [
     "esbuild",
