@@ -225,7 +225,8 @@ export function registerTools(
         let isError = false;
         try {
           agent = await touchAgent(db, await getAgent());
-          input = name === "recall" ? "" : Object.entries(args)
+          // recall already returns memories; remember/forget would just list the memory itself.
+          input = ["recall", "remember", "forget"].includes(name) ? "" : Object.entries(args)
             .flatMap(([key, value]) =>
               key === "url" ? [new URL(String(value)).hostname] : value
             )
