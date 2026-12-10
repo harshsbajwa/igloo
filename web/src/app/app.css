@@ -218,3 +218,14 @@ input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px 
 }
 .landing .copybox .btn { color: #eaf2fa; border-color: #4a6f96; background: transparent; }
 .landing .copybox .btn:hover { border-color: #8fb3d9; }
+/* landing: never wider than the viewport */
+.landing, .landing * { min-width: 0; }
+.landing img { max-width: 100%; height: auto; }
+.landing .copybox { max-width: 100%; }
+.landing .copybox code { overflow-x: auto; white-space: nowrap; display: block; flex: 1; }
+.landing pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 999px) {
+  .l-hero, .l-row { grid-template-columns: minmax(0, 1fr) !important; }
+  .landing h1 { font-size: 34px; }
+}
+.landing, .landing *, .landing *::before, .landing *::after { box-sizing: border-box; }
