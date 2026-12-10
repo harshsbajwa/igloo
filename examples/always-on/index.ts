@@ -1,7 +1,7 @@
 const secret = Bun.env.IGLOO_WEBHOOK_SECRET;
 if (!secret || !/^[a-f0-9]{48,}$/.test(secret)) {
   throw new Error(
-    "Set IGLOO_WEBHOOK_SECRET to a hex secret (openssl rand -hex 24).",
+    "Set IGLOO_WEBHOOK_SECRET to the signing_secret returned by the igloo set_webhook tool.",
   );
 }
 
@@ -56,7 +56,7 @@ const server = Bun.serve({
   port: Number(Bun.env.PORT ?? 8787),
   maxRequestBodySize: 1024 * 1024,
   async fetch(request) {
-    if (new URL(request.url).pathname !== `/webhook/${secret}`) {
+    if (new URL(request.url).pathname !== "/webhook") {
       return new Response("Not found", { status: 404 });
     }
     if (request.method !== "POST") {
@@ -66,7 +66,17 @@ const server = Bun.serve({
       });
     }
 
-    const event = await request.json().catch(() => null);
+    // Only accept requests signed by igloo: x-igloo-signature = hex(HMAC-SHA256(secret, raw body)).
+    const raw = await request.text();
+    const expected = new Bun.CryptoHasher("sha256", secret).update(raw).digest("hex");
+    const given = request.headers.get("x-igloo-signature") ?? "";
+    if (
+      given.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected))
+    ) {
+      return new Response("Bad signature", { status: 401 });
+    }
+    const event = (() => { try { return JSON.parse(raw); } catch { return null; } })();
     const id = event?.message?.id;
     if (
       event?.type !== "igloo.message" || typeof id !== "string" ||

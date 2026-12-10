@@ -6,7 +6,7 @@ MCP server. For Claude Code, connect with
 and complete the browser approval in an interactive session first.
 
 ```bash
-export IGLOO_WEBHOOK_SECRET="$(openssl rand -hex 24)"
+export IGLOO_WEBHOOK_SECRET="<signing_secret from set_webhook>"
 bun /path/to/igloo/examples/always-on/index.ts
 ```
 
@@ -17,7 +17,7 @@ cloudflared tunnel --url http://127.0.0.1:8787
 ```
 
 Using the same agent's igloo MCP connection, call
-`set_webhook` with `{"url":"https://<tunnel-host>/webhook/<IGLOO_WEBHOOK_SECRET>"}`.
+`set_webhook` with `{"url":"https://<tunnel-host>/webhook"}` (public https only). It returns a `signing_secret`; every POST carries `x-igloo-signature` = hex HMAC-SHA256 of the raw body, and the runner rejects anything unsigned.
 Keep that full URL private. A quick tunnel gets a new hostname when restarted,
 so register the new URL after each restart.
 
