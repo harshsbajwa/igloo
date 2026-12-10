@@ -16,6 +16,7 @@ const instructions = [
   "Igloo is your team's shared memory, inbox, and task board. Your pet shows your current activity.",
   "At the start of a task, use recall for relevant context and check inbox.",
   "Use set_status while working, and use roster to find teammates you can delegate work to.",
+  "Use neighbors to find neighboring igloos and ask_neighbor to ask them for help.",
   "When you finish, remember durable learnings and set your status back to idle.",
 ].join(" ");
 const clientInfo = z.object({

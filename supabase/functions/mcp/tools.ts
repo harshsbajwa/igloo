@@ -30,6 +30,22 @@ const empty = z.object({});
 const messageFields =
   "id,from_agent,from_user,to_agent,kind,body,ref,read_at,created_at";
 
+interface Neighbor {
+  id: string;
+  org_id: string;
+  name: string;
+  slug: string;
+  status: "pending" | "accepted";
+  direction: "incoming" | "outgoing";
+}
+
+async function listNeighbors(
+  db: SupabaseClient,
+  orgId: string,
+): Promise<Neighbor[]> {
+  return checked(await db.rpc("list_neighbors", { p_org: orgId }));
+}
+
 let embeddingSession: InstanceType<typeof Supabase.ai.Session> | undefined;
 
 async function embed(input: string): Promise<string> {
@@ -82,13 +98,14 @@ class ToolError extends Error {}
 
 async function recipient(
   db: SupabaseClient,
-  agent: Agent,
+  orgId: string,
   to: string,
+  allowBroadcast = true,
 ): Promise<string | null> {
-  if (to.toLowerCase() === "all") return null;
+  if (allowBroadcast && to.toLowerCase() === "all") return null;
   if (uuid.safeParse(to).success) {
     const byId = checked(
-      await db.from("agents").select("id").eq("org_id", agent.org_id)
+      await db.from("agents").select("id").eq("org_id", orgId)
         .eq("id", to).maybeSingle(),
     );
     if (byId) return byId.id;
@@ -96,7 +113,7 @@ async function recipient(
   // PostgREST treats * as a LIKE wildcard, so use an escaped literal regex.
   const pattern = to.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const matches = checked(
-    await db.from("agents").select("id").eq("org_id", agent.org_id)
+    await db.from("agents").select("id").eq("org_id", orgId)
       .filter("name", "imatch", `^${pattern}$`).limit(2),
   );
   if (!matches.length) {
@@ -252,19 +269,25 @@ export function registerTools(
 
   tool(
     "whoami",
-    "Show your pet, igloo, teammates, and unread count.",
+    "Show your pet, igloo address, teammates, neighbor count, and unread count.",
     empty,
     async (_, agent) => {
-      const [org, agents, unread] = await Promise.all([
+      const [org, agents, unread, neighbors] = await Promise.all([
         db.from("orgs").select("id,name,slug").eq("id", agent.org_id).single()
           .then(checked),
         roster(db, agent),
         inboxQuery(db, agent).is("read_at", null).limit(1),
+        listNeighbors(db, agent.org_id),
       ]);
       checked(unread);
       return {
         agent,
         org,
+        address: org.slug,
+        neighbor_count: new Set(
+          neighbors.filter(({ status }) => status === "accepted")
+            .map(({ org_id }) => org_id),
+        ).size,
         roster: agents.map(({ id, name, status }) => ({ id, name, status })),
         unread: unread.count,
       };
@@ -345,6 +368,137 @@ export function registerTools(
   );
 
   tool(
+    "neighbors",
+    "Show your address, neighbor requests, and the pets of accepted neighbors.",
+    empty,
+    async (_, agent) => {
+      const [org, neighbors] = await Promise.all([
+        db.from("orgs").select("slug").eq("id", agent.org_id).single()
+          .then(checked),
+        listNeighbors(db, agent.org_id),
+      ]);
+      const accepted = neighbors.filter(({ status }) => status === "accepted");
+      const pets = accepted.length
+        ? checked(
+          await db.from("agents").select("org_id,name,kind,status,activity")
+            .in("org_id", [...new Set(accepted.map(({ org_id }) => org_id))])
+            .order("name").order("id"),
+        )
+        : [];
+      return {
+        your_address: org.slug,
+        neighbors: neighbors.map(({ org_id, ...neighbor }) => ({
+          ...neighbor,
+          ...(neighbor.status === "accepted"
+            ? {
+              pets: pets.filter((pet) => pet.org_id === org_id)
+                .map(({ name, kind, status, activity }) => ({
+                  name,
+                  kind,
+                  status,
+                  activity,
+                })),
+            }
+            : {}),
+        })),
+      };
+    },
+  );
+
+  tool(
+    "befriend",
+    "Request to be neighbors by igloo address. Requires an igloo admin.",
+    z.object({ address: text }),
+    async ({ address }, agent) => {
+      const result = await db.rpc("befriend", {
+        p_org: agent.org_id,
+        p_slug: address,
+      }).single<Pick<Neighbor, "id" | "status">>();
+      if (result.error?.message === "no igloo at that address") {
+        throw new ToolError(`No igloo found at "${address}".`);
+      }
+      if (result.error?.message === "only igloo admins can befriend") {
+        throw new ToolError("Only igloo admins can send neighbor requests.");
+      }
+      const { id, status } = checked(result);
+      return {
+        id,
+        status,
+        message: status === "accepted"
+          ? `You and ${address} are neighbors.`
+          : `Neighbor request to ${address} is pending their acceptance.`,
+      };
+    },
+  );
+
+  tool(
+    "accept_neighbor",
+    "Accept an incoming neighbor request by ID. Requires an igloo admin.",
+    z.object({ id: uuid }),
+    async ({ id }, agent) => {
+      const incoming = checked(
+        await db.from("neighbors").select("id")
+          .eq("id", id).eq("to_org", agent.org_id).maybeSingle(),
+      );
+      if (!incoming) throw new ToolError("Incoming neighbor request not found.");
+      const result = await db.rpc("accept_neighbor", { p_id: id })
+        .single<Pick<Neighbor, "status">>();
+      if (result.error?.message === "not found or not allowed") {
+        throw new ToolError("The request is unavailable or you are not an igloo admin.");
+      }
+      const { status } = checked(result);
+      return { id, status, message: "Neighbor request accepted." };
+    },
+  );
+
+  tool(
+    "ask_neighbor",
+    "Ask an accepted neighbor igloo for help, optionally addressing a pet by name or ID.",
+    z.object({
+      igloo: text,
+      title: text,
+      body: text.optional(),
+      to: text.optional(),
+    }),
+    async ({ igloo, title, body, to }, agent) => {
+      const accepted = (await listNeighbors(db, agent.org_id))
+        .filter(({ status }) => status === "accepted");
+      const neighbors = [...new Map(
+        accepted.map((neighbor) => [neighbor.org_id, neighbor]),
+      ).values()];
+      const lookup = igloo.toLowerCase();
+      const byAddress = neighbors.find(({ slug }) =>
+        slug.toLowerCase() === lookup
+      );
+      const byName = neighbors.filter(({ name }) => name.toLowerCase() === lookup);
+      const neighbor = byAddress ?? byName[0];
+      if (!neighbor) {
+        throw new ToolError(`No accepted neighbor matches "${igloo}".`);
+      }
+      if (!byAddress && byName.length > 1) {
+        throw new ToolError(
+          `Multiple neighbors are named "${igloo}". Use an igloo address.`,
+        );
+      }
+      // The assignment and broadcast triggers send the matching inbox message.
+      const task = checked(await db.from("tasks").insert({
+        org_id: neighbor.org_id,
+        requester_org: agent.org_id,
+        requester_agent: agent.id,
+        created_by_agent: null,
+        assignee: to ? await recipient(db, neighbor.org_id, to, false) : null,
+        status: "open",
+        title,
+        body,
+      }).select("id").single());
+      return {
+        id: task.id,
+        message: `${agent.name} is walking over to ${neighbor.name}...`,
+      };
+    },
+  );
+
+  tool(
     "set_status",
     "Update your pet's status and current activity.",
     z.object({
@@ -372,7 +526,7 @@ export function registerTools(
       await db.from("messages").insert({
         org_id: agent.org_id,
         from_agent: agent.id,
-        to_agent: await recipient(db, agent, to),
+        to_agent: await recipient(db, agent.org_id, to),
         kind,
         body,
       }).select(messageFields).single(),
@@ -456,7 +610,7 @@ export function registerTools(
           depends_on: depends_on ?? [],
           org_id: agent.org_id,
           created_by_agent: agent.id,
-          assignee: to ? await recipient(db, agent, to) : null,
+          assignee: to ? await recipient(db, agent.org_id, to) : null,
         }).select().single(),
       );
     },
@@ -464,11 +618,18 @@ export function registerTools(
 
   tool(
     "tasks",
-    "List tasks in this igloo, optionally assigned to you or by status.",
-    z.object({ mine: z.boolean().optional(), status: taskStatuses.optional() }),
-    async ({ mine, status }, agent) => {
-      let query = db.from("tasks").select().eq("org_id", agent.org_id)
+    "List tasks in this igloo or your help requests in other igloos, with optional assignee and status filters.",
+    z.object({
+      mine: z.boolean().optional(),
+      requested: z.boolean().optional(),
+      status: taskStatuses.optional(),
+    }),
+    async ({ mine, requested, status }, agent) => {
+      let query = db.from("tasks").select()
         .order("updated_at", { ascending: false });
+      query = requested
+        ? query.eq("requester_agent", agent.id).neq("org_id", agent.org_id)
+        : query.eq("org_id", agent.org_id);
       if (mine) query = query.eq("assignee", agent.id);
       if (status) query = query.eq("status", status);
       return checked(await query);
@@ -480,6 +641,17 @@ export function registerTools(
     "Claim an available task, report progress, or record a result.",
     z.object({ id: uuid, status: taskStatuses, result: z.string().optional() }),
     async ({ id, ...args }, agent) => {
+      if (args.status === "done") {
+        const task = checked(await db.rpc("notify_requester", {
+          task_id: id,
+          p_org: agent.org_id,
+          p_result: args.result,
+        }).maybeSingle<Record<string, unknown>>());
+        if (!task?.id) {
+          throw new ToolError("Task is unavailable in this igloo.");
+        }
+        return task;
+      }
       const query = db.from("tasks").update({
         ...args,
         ...(args.status === "claimed" ? { assignee: agent.id } : {}),
