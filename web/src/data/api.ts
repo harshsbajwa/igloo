@@ -18,17 +18,21 @@ const idOf = (d: unknown): string | null =>
   typeof d === "string" ? d : d && typeof d === "object" && "id" in d ? String((d as { id: unknown }).id) : null
 
 const snapshotSelects = async (org: string) => {
-  const [agents, memories, messages, tasks, members, invites] = await Promise.all([
+  const [agents, memories, messages, tasks, members, invites, neighbors, visitors, knownOrgs] = await Promise.all([
     supabase.from("agents").select("*").eq("org_id", org).order("created_at"),
     supabase.from("memories").select("id,org_id,agent_id,author_id,scope,title,content,tags,warmth,recall_count,last_recalled_at,created_at").eq("org_id", org).order("created_at", { ascending: false }).limit(300),
     supabase.from("messages").select("*").eq("org_id", org).order("created_at", { ascending: false }).limit(200),
     supabase.from("tasks").select("*").eq("org_id", org).order("created_at", { ascending: false }).limit(200),
     supabase.from("org_members").select("*").eq("org_id", org),
-    supabase.from("invites").select("*").eq("org_id", org).is("accepted_at", null)
+    supabase.from("invites").select("*").eq("org_id", org).is("accepted_at", null),
+    supabase.from("neighbors").select("*").or(`from_org.eq.${org},to_org.eq.${org}`),
+    supabase.from("visitors").select("*").eq("host_org", org),
+    supabase.from("orgs").select("id,name,slug")
   ])
   return {
     agents: must(agents), memories: must(memories), messages: must(messages), tasks: must(tasks),
-    members: must(members), invites: invites.error ? [] : invites.data
+    members: must(members), invites: invites.error ? [] : invites.data,
+    neighbors: neighbors.data ?? [], visitors: visitors.data ?? [], knownOrgs: knownOrgs.data ?? []
   }
 }
 
@@ -39,10 +43,20 @@ const ops: Record<string, (a: Args) => Promise<unknown>> = {
     const d = rpc.data as Record<string, unknown> | null
     const sel = await snapshotSelects(org) // members/invites aren't guaranteed by the RPC
     if (!rpc.error && d && Array.isArray(d.agents)) {
-      return { ...sel, ...(d as object), members: Array.isArray(d.members) ? d.members : sel.members, invites: Array.isArray(d.invites) ? d.invites : sel.invites }
+      return { ...sel, ...(d as object), neighbors: sel.neighbors, visitors: sel.visitors, knownOrgs: sel.knownOrgs, members: Array.isArray(d.members) ? d.members : sel.members, invites: Array.isArray(d.invites) ? d.invites : sel.invites }
     }
     return sel
   },
+  visitSnapshot: async ({ org }) => {
+    const [agents, visitors] = await Promise.all([
+      supabase.from("agents").select("*").eq("org_id", org),
+      supabase.from("visitors").select("*").eq("host_org", org)
+    ])
+    return { orgId: org, agents: must(agents), visitors: visitors.data ?? [] }
+  },
+  befriend: async ({ org, slug }) => must(await supabase.rpc("befriend", { p_org: org, p_slug: slug })),
+  acceptNeighbor: async ({ id }) => must(await supabase.rpc("accept_neighbor", { p_id: id })),
+  helpTask: async ({ id, agent }) => must(await supabase.from("tasks").update({ assignee: agent, status: "claimed" }).eq("id", id)),
   createIgloo: async ({ name }) => {
     const rpc = await supabase.rpc("create_igloo", { p_name: name })
     if (!rpc.error) {

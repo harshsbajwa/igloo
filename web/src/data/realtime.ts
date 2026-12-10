@@ -17,6 +17,11 @@ export const changesStream = (org: string): Stream.Stream<Change> =>
             Queue.offerUnsafe(queue, { table, event: p.eventType, row: p.new, old: p.old })
           })
         }
+        for (const col of ["from_org", "to_org"]) {
+          ch = ch.on("postgres_changes", { event: "*", schema: "public", table: "neighbors", filter: `${col}=eq.${org}` }, (p) => {
+            Queue.offerUnsafe(queue, { table: "neighbors", event: p.eventType, row: p.new, old: p.old })
+          })
+        }
         ch.subscribe()
         return ch
       }),

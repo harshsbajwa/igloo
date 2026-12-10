@@ -10,6 +10,7 @@ import { AppRoute } from "./routes.ts"
 import { consentView } from "./views/Consent.ts"
 import { homeView } from "./views/Home.ts"
 import { inviteView } from "./views/Invite.ts"
+import { visitView } from "./views/Visit.ts"
 import { settingsView } from "./views/Settings.ts"
 import { signInView } from "./views/SignIn.ts"
 
@@ -35,6 +36,7 @@ const initialModel = (route: typeof AppRoute.Type): AppModel => ({
   auth: { ready: false, userId: null, email: null },
   orgs: [], orgsLoaded: false, orgId: null,
   agents: [], memories: [], messages: [], tasks: [], members: [], invites: [],
+  neighbors: [], knownOrgs: [], visitors: [], visit: { orgId: null, agents: [], visitors: [] },
   selected: null, fields: {},
   appearance: { hue: 200, hat: "none", eyes: "round", accessory: "none" },
   customizing: false, confirmRemove: false, menuOpen: false, scopeFilter: "all",
@@ -60,6 +62,11 @@ export const App = Html.component({
         return $.evolve({ ...patch, hatch: { authId: id, details: null, status: "loading", error: null } })
           .run(Call.make({ op: "getAuthDetails", args: { id } }))
       }
+      if (r._tag === "Visit" && next.auth.userId && next.visit.orgId !== r.params.orgId) {
+        const org = r.params.orgId
+        return $.evolve({ ...patch, selected: null, visit: { orgId: org, agents: [], visitors: [] } })
+          .run(Call.make({ op: "visitSnapshot", args: { org } }))
+      }
       return $.evolve(patch)
     }
     const fail = (error: string | null) => $.evolve({ error, busy: false })
@@ -73,13 +80,16 @@ export const App = Html.component({
         return evolveWith({ auth }).run(Call.make({ op: "listOrgs", args: null }))
       },
       Ticked: ({ now }) => $.evolve({ now }),
-      Changed: ({ table, event, row, old }) =>
-        $.evolve({
+      Changed: ({ table, event, row, old }) => {
+        const touchesVisitors = table === "neighbors" || (table === "tasks" && (row?.requester_agent || old?.requester_agent))
+        const s = $.evolve({
           agents: table === "agents" ? applyChange(m.agents, event, row, old, false) : m.agents,
           messages: table === "messages" ? applyChange(m.messages, event, row, old, true) : m.messages,
           tasks: table === "tasks" ? applyChange(m.tasks, event, row, old, true) : m.tasks,
           memories: table === "memories" ? applyChange(m.memories, event, row, old, true) : m.memories
-        }),
+        })
+        return touchesVisitors && m.orgId ? s.run(snapshot(m.orgId)) : s
+      },
       Returned: ({ op, ok, data, error, args }) => {
         if (!ok) {
           if (["getAuthDetails", "hatch", "approve", "deny"].includes(op)) {
@@ -106,8 +116,22 @@ export const App = Html.component({
             const d = data as Record<string, Rows>
             return $.evolve({
               agents: d.agents ?? [], memories: (d.memories ?? []).map(({ embedding: _e, ...r }: any) => r),
-              messages: d.messages ?? [], tasks: d.tasks ?? [], members: d.members ?? [], invites: d.invites ?? []
+              messages: d.messages ?? [], tasks: d.tasks ?? [], members: d.members ?? [], invites: d.invites ?? [],
+              neighbors: d.neighbors ?? [], knownOrgs: d.knownOrgs ?? [], visitors: d.visitors ?? []
             })
+          }
+          case "visitSnapshot": {
+            const d = data as any
+            return d.orgId === m.visit.orgId ? $.evolve({ visit: { orgId: d.orgId, agents: d.agents, visitors: d.visitors } }) : $.model
+          }
+          case "befriend":
+            return done({ notice: "Neighbor request sent", fields: { ...m.fields, slug: "" } })
+          case "acceptNeighbor":
+            return done({ notice: "You're neighbors now" })
+          case "helpTask":
+            return done({ notice: "Help is on the way", selected: null })
+          case "__unused": {
+            return $.model
           }
           case "createIgloo": {
             const id = String(data)
@@ -224,6 +248,15 @@ export const App = Html.component({
       },
       ClickedDeny: () =>
         m.hatch.authId ? $.run(Call.make({ op: "deny", args: { id: m.hatch.authId } })) : $.model,
+      SubmittedBefriend: () => {
+        const slug = field(m, "slug").trim()
+        return m.orgId && slug ? $.evolve({ busy: true }).run(Call.make({ op: "befriend", args: { org: m.orgId, slug } })) : $.model
+      },
+      ClickedAcceptNeighbor: ({ id }) => $.run(Call.make({ op: "acceptNeighbor", args: { id } })),
+      ClickedHelp: ({ taskId }) => {
+        const agent = field(m, "helper") || (m.agents as Rows)[0]?.id
+        return agent ? $.run(Call.make({ op: "helpTask", args: { id: taskId, agent } })) : $.model
+      },
       ClickedCreateInvite: () =>
         m.orgId
           ? $.evolve({ busy: true }).run(Call.make({ op: "createInvite", args: { org: m.orgId, email: field(m, "inviteEmail").trim(), role: field(m, "inviteRole", "member") } }))
@@ -266,6 +299,7 @@ export const App = Html.component({
       Index: () => homeView(h, model),
       Consent: () => consentView(h, model),
       Settings: () => settingsView(h, model),
+      Visit: () => visitView(h, model),
       Invite: (r) => inviteView(h, model, r.params.token),
       NotFound: () => homeView(h, model)
     })])

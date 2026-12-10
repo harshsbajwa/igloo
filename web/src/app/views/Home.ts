@@ -32,6 +32,28 @@ const noIgloo = (h: H, m: AppModel) =>
 
 const petPanel = (h: H, m: AppModel) => {
   const pet = (m.agents as Rows).find((a) => a.id === m.selected)
+  const visitor = pet ? undefined : (m.visitors as Rows).find((v) => v.agent_id === m.selected)
+  if (visitor) {
+    const home = (m.knownOrgs as Rows).find((o) => o.id === visitor.home_org)?.name ?? "a neighbor's igloo"
+    const mine = m.agents as Rows
+    const helper = field(m, "helper") || mine[0]?.id
+    return h.aside.class("panel").children(
+      h.div.class("panel-head").children(
+        Blob(h, visitor.appearance ?? {}, "md"),
+        h.div.class("panel-title").children(h.h2(visitor.name), StatusPill(h, visitor.status)),
+        h.button.class("icon-btn").attr("aria-label", "Close").on("click", AppMessage.ClickedClosePanel()).children("×")
+      ),
+      h.p.class("activity").children(`Visiting from ${home}: asking for help with "${visitor.task_title}"`),
+      mine.length === 0 ? h.p.class("muted").children("Hatch a pet first so someone can help.") : h.div.class("choice").children(
+        h.span.class("field-label").children("Who will help?"),
+        h.div.class("chips").children(mine.map((a) =>
+          h.button.key(a.id).attr("type", "button").class("chip", a.id === helper && "chip-on")
+            .on("click", AppMessage.UpdatedField({ name: "helper", value: a.id })).children(a.name)))
+      ),
+      h.button.class("btn btn-primary").disabled(mine.length === 0)
+        .on("click", AppMessage.ClickedHelp({ taskId: visitor.task_id })).children("Help")
+    )
+  }
   if (!pet) return h.aside.class("panel panel-empty").children(h.p("Pick a pet in the igloo to see its inbox, tasks and memories."))
   const tasks = (m.tasks as Rows).filter((t) => t.assignee === pet.id && t.status !== "done" && t.status !== "dropped")
   const inbox = (m.messages as Rows).filter((x) => x.to_agent === pet.id).slice(0, 5)
