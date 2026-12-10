@@ -74,7 +74,8 @@ create policy tasks_neighbor_insert on public.tasks for insert
 
 -- visitors: requester pets with an open help request in this igloo
 create or replace view public.visitors with (security_invoker = true) as
-  select t.org_id as host_org, t.id as task_id, t.title, t.status, a.*
+  select t.org_id as host_org, t.id as task_id, t.title as task_title, t.status as task_status,
+         a.id as agent_id, a.org_id as home_org, a.name, a.kind, a.appearance, a.status, a.activity
   from public.tasks t join public.agents a on a.id = t.requester_agent
   where t.requester_agent is not null and t.status not in ('done', 'dropped');
 -- visitor pets must be visible to the host igloo
