@@ -4,7 +4,8 @@ import { Schema, Stream } from "effect"
 import { genomeFromId } from "../data/api.ts"
 import { authStream, changesStream } from "../data/realtime.ts"
 import type { Agent } from "../data/types.ts"
-import { Call, CopyText } from "./commands.ts"
+import { humansStream } from "../data/presence.ts"
+import { Call, CopyText, Move } from "./commands.ts"
 import { AppMessage, AppModel } from "./model.ts"
 import { AppRoute } from "./routes.ts"
 import { consentView } from "./views/Consent.ts"
@@ -33,7 +34,7 @@ const applyChange = (rows: Rows, event: string, row: any, old: any, front: boole
 
 const initialModel = (route: typeof AppRoute.Type): AppModel => ({
   route,
-  auth: { ready: false, userId: null, email: null },
+  auth: { ready: false, userId: null, email: null, name: null }, humans: [],
   orgs: [], orgsLoaded: false, orgId: null,
   agents: [], memories: [], messages: [], tasks: [], members: [], invites: [],
   neighbors: [], knownOrgs: [], visitors: [], visit: { orgId: null, agents: [], visitors: [] },
@@ -43,6 +44,17 @@ const initialModel = (route: typeof AppRoute.Type): AppModel => ({
   hatch: { authId: null, details: null, status: "idle", error: null },
   notice: null, error: null, magicSent: false, inviteLink: null, busy: false, now: 0
 })
+
+const presenceSubs = (model: AppModel) => {
+  const r = model.route
+  const org = r._tag === "Visit" ? r.params.orgId : r._tag === "Index" || r._tag === "NotFound" ? model.orgId : null
+  const uid = model.auth.userId
+  if (!org || !uid) return []
+  const guest = !(model.orgs as ReadonlyArray<any>).some((o) => o.id === org)
+  const name = model.auth.name ?? "guest"
+  return [Subscription.make("presence", `${org}:${uid}:${guest}`, () =>
+    humansStream(org, { id: uid, name, guest }).pipe(Stream.map((humans) => AppMessage.HumansChanged({ humans }))))]
+}
 
 export const App = Html.component({
   name: "App",
@@ -73,8 +85,10 @@ export const App = Html.component({
 
     return AppMessage.match(message, {
       ChangedRoute: ({ route }) => evolveWith({ route, error: null }),
-      ChangedAuth: ({ userId, email }) => {
-        const auth = { ready: true, userId, email }
+      HumansChanged: ({ humans }) => $.evolve({ humans }),
+      ClickedFloor: ({ x, z }) => $.run(Move.make({ x, z })),
+      ChangedAuth: ({ userId, email, name }) => {
+        const auth = { ready: true, userId, email, name }
         if (userId === m.auth.userId && m.auth.ready) return $.evolve({ auth })
         if (!userId) return $.evolve({ auth, orgs: [], orgsLoaded: false, orgId: null, agents: [], memories: [], messages: [], tasks: [] })
         return evolveWith({ auth }).run(Call.make({ op: "listOrgs", args: null }))
@@ -278,6 +292,7 @@ export const App = Html.component({
     Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
     Subscription.make("auth", authStream.pipe(Stream.map((s) => AppMessage.ChangedAuth(s)))),
     Subscription.make("tick", Stream.tick("5 seconds").pipe(Stream.map(() => AppMessage.Ticked({ now: Date.now() })))),
+    ...presenceSubs(model),
     model.orgId !== null && model.auth.userId !== null &&
       Subscription.make("changes", model.orgId, (org) => changesStream(org).pipe(Stream.map((c) => AppMessage.Changed(c))))
   ],

@@ -13,7 +13,8 @@ export const Hatch = Schema.Struct({
 
 export const AppModel = Schema.Struct({
   route: AppRoute,
-  auth: Schema.Struct({ ready: Schema.Boolean, userId: Schema.NullOr(Schema.String), email: Schema.NullOr(Schema.String) }),
+  auth: Schema.Struct({ ready: Schema.Boolean, userId: Schema.NullOr(Schema.String), email: Schema.NullOr(Schema.String), name: Schema.NullOr(Schema.String) }),
+  humans: Rows,
   orgs: Rows,
   orgsLoaded: Schema.Boolean,
   orgId: Schema.NullOr(Schema.String),
@@ -48,7 +49,9 @@ export type AppModel = typeof AppModel.Type
 
 export const AppMessage = UiSchema.TaggedEnum({
   ChangedRoute: { route: AppRoute },
-  ChangedAuth: { userId: Schema.NullOr(Schema.String), email: Schema.NullOr(Schema.String) },
+  ChangedAuth: { userId: Schema.NullOr(Schema.String), email: Schema.NullOr(Schema.String), name: Schema.NullOr(Schema.String) },
+  HumansChanged: { humans: Schema.Any },
+  ClickedFloor: { x: Schema.Number, z: Schema.Number },
   Returned: { op: Schema.String, ok: Schema.Boolean, data: Schema.Any, error: Schema.NullOr(Schema.String), args: Schema.Any },
   Changed: { table: Schema.String, event: Schema.String, row: Schema.Any, old: Schema.Any },
   UpdatedField: { name: Schema.String, value: Schema.String },

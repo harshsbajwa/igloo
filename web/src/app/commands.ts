@@ -1,6 +1,7 @@
 import { Command } from "@effect/ui"
 import { Effect, Schema } from "effect"
 import { callOp } from "../data/api.ts"
+import { moveTo } from "../data/presence.ts"
 import { AppMessage } from "./model.ts"
 
 /** One generic Command over the data layer: every op reports back as `Returned`. */
@@ -17,3 +18,6 @@ export const CopyText = Command.make("CopyText", { args: { text: Schema.String }
   Effect.promise(() => navigator.clipboard.writeText(text).then(() => true, () => false)).pipe(
     Effect.map((ok) => AppMessage.Returned({ op: "copy", ok, data: null, error: ok ? null : "Could not copy", args: null }))
   ))
+
+export const Move = Command.make("Move", { args: { x: Schema.Number, z: Schema.Number } }, ({ x, z }) =>
+  Effect.sync(() => AppMessage.HumansChanged({ humans: moveTo(x, z) })))

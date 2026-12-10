@@ -2,7 +2,7 @@ import { Effect, Queue, Stream } from "effect"
 import { supabase } from "./supabase.ts"
 
 export interface Change { readonly table: string; readonly event: string; readonly row: unknown; readonly old: unknown }
-export interface AuthState { readonly userId: string | null; readonly email: string | null }
+export interface AuthState { readonly userId: string | null; readonly email: string | null; readonly name: string | null }
 
 export const TABLES = ["agents", "messages", "tasks", "memories"] as const
 
@@ -33,7 +33,9 @@ export const authStream: Stream.Stream<AuthState> =
   Stream.callback<AuthState>((queue) =>
     Effect.acquireRelease(
       Effect.sync(() => supabase.auth.onAuthStateChange((_e, s) => {
-        Queue.offerUnsafe(queue, { userId: s?.user.id ?? null, email: s?.user.email ?? null })
+        const md = (s?.user.user_metadata ?? {}) as Record<string, unknown>
+        const name = (md.user_name ?? md.preferred_username ?? s?.user.email?.split("@")[0] ?? null) as string | null
+        Queue.offerUnsafe(queue, { userId: s?.user.id ?? null, email: s?.user.email ?? null, name })
       }).data.subscription),
       (sub) => Effect.sync(() => sub.unsubscribe())
     )

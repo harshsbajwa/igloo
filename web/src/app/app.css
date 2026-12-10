@@ -108,3 +108,5 @@ input:focus { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(79,155,232,.
 
 @media (max-width: 860px) { .home { grid-template-columns: 1fr; grid-template-rows: 55% 45%; } .panel { border-left: 0; border-top: 2px solid var(--line); } .hatch { grid-template-columns: 1fr; } .topnav .btn-soft:first-child { display: none; } }
 .visit-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 20px 8px; padding: 10px 18px; border-radius: 999px; background: #fff3d6; border: 2px solid #ffe0a0; font-weight: 700; }
+.here { display: flex; margin-left: 8px; } .here-dot { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: #fff; background: hsl(var(--hue), 65%, 58%); border: 3px solid #fff; margin-left: -8px; box-shadow: 0 2px 6px rgba(47,100,160,.25); }
+.here-dot:first-child { margin-left: 0; } .here-me { box-shadow: 0 0 0 2px var(--blue); }

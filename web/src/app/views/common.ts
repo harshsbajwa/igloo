@@ -102,6 +102,9 @@ export const TopBar = (h: H, m: AppModel) => {
         )
       )
     ),
+    h.div.class("here").attr("aria-label", "Who's here").children((m.humans as Rows).map((u) =>
+      h.span.key(u.id).class("here-dot", u.isMe && "here-me").attr("title", `${u.name}${u.isMe ? " (you)" : ""}`)
+        .attr("style", `--hue:${u.hue}`).children(String(u.name).slice(0, 1).toUpperCase()))),
     h.nav.class("topnav").children(
       h.a.class("btn btn-soft").attr("href", "/settings").children("Members & memories"),
       h.button.class("btn btn-soft").on("click", AppMessage.ClickedSignOut()).children(m.auth.email ?? "Sign out")

@@ -19,11 +19,11 @@ export const visitView = (h: H, m: AppModel) => {
     h.main.class("home").children(
       h.div.class("den-wrap").children(
         ThreeCanvas.view(h, DenCanvas, {
-          props: denProps(faux),
+          props: { ...denProps(faux), humans: m.humans },
           renderer: "webgl",
           settings: { toneMapping: "aces" },
           onEmit: (event) =>
-            event._tag === "PickedPet" ? AppMessage.PickedPet({ id: event.id }) : event._tag === "PickedMemory" ? AppMessage.PickedMemory({ id: event.id }) : AppMessage.ReadyRenderer({ backend: "floor-click-todo-S1" }),
+            event._tag === "ClickedFloor" ? AppMessage.ClickedFloor({ x: event.x, z: event.z }) : event._tag === "PickedPet" ? AppMessage.PickedPet({ id: event.id }) : AppMessage.PickedMemory({ id: event.id }),
           onReady: ({ backend }) => AppMessage.ReadyRenderer({ backend }),
           onUnavailable: ({ reason }) => AppMessage.FailedRenderer({ reason })
         }).class("den").attr("aria-label", "A neighbor's igloo")
