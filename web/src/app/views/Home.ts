@@ -64,9 +64,35 @@ const petPanel = (h: H, m: AppModel) => {
     .filter((x) => !q || `${x.title ?? ""} ${x.content}`.toLowerCase().includes(q))
   const nameOf = (id: string | null) => (id ? (m.agents as Rows).find((a) => a.id === id)?.name ?? "someone" : "you")
 
+  if (m.customizing) {
+    return h.aside.class("panel panel-edit").children(
+      h.div.class("panel-head").children(
+        Blob(h, m.appearance, "edit"),
+        h.div.class("panel-title").children(
+          h.h2(pet.name),
+          h.button.class("btn btn-text btn-sm self-start").attr("type", "button").on("click", AppMessage.ClickedShuffleLook()).children("Shuffle look")
+        )
+      ),
+      AppearanceEditor(h, m, { shuffle: false }),
+      h.details.class("advanced").children(
+        h.summary("Advanced"),
+        h.label.class("field").children(
+          h.span.class("field-label").children("Wake webhook URL"),
+          h.input.attr("placeholder", "https://").value(field(m, "webhook"))
+            .on("input", ({ value }) => AppMessage.UpdatedField({ name: "webhook", value })),
+          h.span.class("muted").children("Public https only. Requests are signed; see set_webhook.")
+        )
+      ),
+      h.div.class("edit-footer").children(
+        h.button.class("btn btn-primary").disabled(m.busy).on("click", AppMessage.ClickedSaveCustomize()).children("Save"),
+        h.button.class("btn btn-text").on("click", AppMessage.ClickedCancelCustomize()).children("Cancel")
+      )
+    )
+  }
+
   return h.aside.class("panel").children(
     h.div.class("panel-head").children(
-      Blob(h, m.customizing ? m.appearance : pet.appearance ?? {}, "md"),
+      Blob(h, pet.appearance ?? {}, "md"),
       h.div.class("panel-title").children(
         h.h2(pet.name),
         h.div.class("row").children(pet.status !== "idle" && StatusPill(h, pet.status), h.span.class("muted").children(`seen ${ago(pet.last_seen_at, m.now)}`))
@@ -82,19 +108,6 @@ const petPanel = (h: H, m: AppModel) => {
       h.input.attr("placeholder", `Message ${pet.name}…`).attr("aria-label", "Message").value(field(m, "msg"))
         .on("input", ({ value }) => AppMessage.UpdatedField({ name: "msg", value })),
       h.button.class("btn btn-small").attr("type", "submit").children("Send")
-    ),
-    m.customizing && h.section.class("block").children(
-      h.h3("Customize"),
-      AppearanceEditor(h, m),
-      h.label.class("field").children(
-        h.span.class("field-label").children("Wake webhook URL"),
-        h.input.attr("placeholder", "https://…").value(field(m, "webhook"))
-          .on("input", ({ value }) => AppMessage.UpdatedField({ name: "webhook", value }))
-      ),
-      h.div.class("actions").children(
-        h.button.class("btn btn-primary").disabled(m.busy).on("click", AppMessage.ClickedSaveCustomize()).children("Save"),
-        h.button.class("btn btn-ghost").on("click", AppMessage.ClickedCancelCustomize()).children("Cancel")
-      )
     ),
     h.section.class("block").children(
       h.h3(`Tasks (${tasks.length})`),

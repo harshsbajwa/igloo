@@ -159,3 +159,16 @@ input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px 
 
 .select-sm { height: 28px; font-size: 13px; padding: 0 8px; }
 .small { font-size: 13px; }
+
+.blob-edit { --s: .98; }
+.swatches { display: grid; grid-template-columns: repeat(8, 28px); gap: 8px; }
+.swatch { width: 28px; height: 28px; border: 0; box-shadow: none; background: hsl(var(--hue), 62%, 62%); }
+.swatch-on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
+.editor { display: grid; gap: 16px; } .editor .choice { gap: 8px; }
+.seg-full { display: flex; width: 100%; } .seg-full .seg-item { flex: 1; padding: 0 6px; }
+.self-start { align-self: flex-start; justify-self: start; padding-left: 0; }
+.panel-edit { grid-auto-rows: min-content; }
+.panel-edit .panel-head { gap: 16px; } .panel-edit .panel-title { gap: 6px; }
+.advanced summary { cursor: pointer; font-size: 13px; color: var(--ink-soft); padding: 4px 0; }
+.advanced .field { margin-top: 8px; }
+.edit-footer { position: sticky; bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; background: #f7fafc; border-top: 1px solid var(--line); display: flex; gap: 8px; }

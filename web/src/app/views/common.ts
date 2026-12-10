@@ -43,33 +43,39 @@ export const TextField = (
       .on("input", ({ value }) => AppMessage.UpdatedField({ name: o.name, value }))
   )
 
+const SHORT: Record<string, string> = { tophat: "top hat", headphones: "phones" }
 export const Choice = (h: H, label: string, key: string, options: ReadonlyArray<string>, current: string) =>
   h.div.class("choice").children(
     h.span.class("field-label").children(label),
-    h.div.class("chips").children(options.map((o) =>
-      h.button.key(`${key}-${o}`).attr("type", "button").class("chip", o === current && "chip-on")
-        .on("click", AppMessage.PickedAppearance({ key, value: o })).children(o)
+    h.div.class("seg seg-full").children(options.map((o) =>
+      h.button.key(`${key}-${o}`).attr("type", "button").class("seg-item", o === current && "seg-on")
+        .on("click", AppMessage.PickedAppearance({ key, value: o })).children(SHORT[o] ?? o)
     ))
   )
 
-export const Hues = (h: H, current: number) =>
-  h.div.class("choice").children(
+const HUES = [8, 38, 95, 150, 185, 215, 265, 320]
+const hueDist = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b))
+
+export const Hues = (h: H, current: number) => {
+  const nearest = HUES.reduce((best, x) => (hueDist(x, current) < hueDist(best, current) ? x : best), HUES[0]!)
+  return h.div.class("choice").children(
     h.span.class("field-label").children("Color"),
-    h.div.class("chips").children([0, 20, 45, 90, 140, 170, 200, 230, 270, 300, 330].map((hue) =>
-      h.button.key(`hue-${hue}`).attr("type", "button").attr("aria-label", `hue ${hue}`)
-        .class("swatch", Math.abs(current - hue) < 10 && "swatch-on")
+    h.div.class("swatches").children(HUES.map((hue) =>
+      h.button.key(`hue-${hue}`).attr("type", "button").attr("aria-label", `Color ${hue}`)
+        .class("swatch", hue === nearest && "swatch-on")
         .attr("style", `--hue:${hue}`)
         .on("click", AppMessage.PickedAppearance({ key: "hue", value: String(hue) }))
     ))
   )
+}
 
-export const AppearanceEditor = (h: H, m: AppModel) =>
+export const AppearanceEditor = (h: H, m: AppModel, o: { shuffle?: boolean } = {}) =>
   h.div.class("editor").children(
     Hues(h, m.appearance.hue),
     Choice(h, "Hat", "hat", HATS, m.appearance.hat),
     Choice(h, "Eyes", "eyes", EYES, m.appearance.eyes),
     Choice(h, "Accessory", "accessory", ACCESSORIES, m.appearance.accessory),
-    h.button.class("btn btn-ghost").attr("type", "button").on("click", AppMessage.ClickedShuffleLook()).children("Shuffle look")
+    o.shuffle !== false && h.button.class("btn btn-text btn-sm self-start").attr("type", "button").on("click", AppMessage.ClickedShuffleLook()).children("Shuffle look")
   )
 
 export const CopyBox = (h: H, text: string) =>
