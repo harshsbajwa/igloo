@@ -7,7 +7,8 @@ export const demoDen: DenProps = {
     { id: "b", name: "Pip", status: "idle", activity: null, appearance: { hue: 330, hat: "beanie", eyes: "star", accessory: "none" }, unread: 0 },
     { id: "c", name: "Dot", status: "asleep", activity: null, appearance: { hue: 45, hat: "none", eyes: "sleepy", accessory: "bowtie" }, unread: 1 },
     { id: "d", name: "Juniper", status: "blocked", activity: "waiting on review", appearance: { hue: 140, hat: "crown", eyes: "round", accessory: "none" }, unread: 0 },
-    { id: "e", name: "Tux", status: "idle", activity: null, appearance: { hat: "tophat" }, unread: 0 }
+    { id: "e", name: "Tux", status: "idle", activity: null, appearance: { hat: "tophat" }, unread: 0 },
+    { id: "v1", name: "Wanderer", status: "idle", activity: null, appearance: { hue: 20, hat: "beanie", eyes: "round" }, unread: 0, visitor: { fromIgloo: "Maple Co", taskTitle: "Review our API schema" } }
   ],
   memories: [
     { id: "m1", title: "Deploy uses wrangler", warmth: 0.95, scope: "org" },

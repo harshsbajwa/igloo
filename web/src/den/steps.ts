@@ -10,6 +10,7 @@ import {
   letterTexture,
   makeSprite,
   nameTagTexture,
+  signTexture,
   rand01,
   truncate,
   zTexture
@@ -128,12 +129,16 @@ const makeEgg = (hue: number) => {
   return m
 }
 
+export const DOOR = new THREE.Vector3(6.15, 0, -1.0)
+export const OUTSIDE = new THREE.Vector3(8.6, 0, -1.5)
+const GUEST_SPOT = new THREE.Vector3(1.9, 0, 1.3)
+
 const BUBBLE_MS = 5000
 
 /** Everything a pet does over time: wander, sleep, bounce, jitter, and its floating sprites. */
 export const PetLife = FrameLoop.step(
   "PetLife",
-  { args: { pet: Schema.Any, bubbles: Schema.Any } },
+  { args: { pet: Schema.Any, bubbles: Schema.Any, leaving: Schema.Any } },
   (node: THREE.Group, args) =>
     Effect.sync(() => {
       const first = args().pet as DenPet
@@ -142,13 +147,17 @@ export const PetLife = FrameLoop.step(
       const body = node.getObjectByName("body") as THREE.Object3D
       const now = performance.now()
       if (firstSetupAt < 0) firstSetupAt = now
-      const hatching = !knownIds.has(id) && now - firstSetupAt > INITIAL_WINDOW_MS
+      const hatching = !first.visitor && !knownIds.has(id) && now - firstSetupAt > INITIAL_WINDOW_MS
       knownIds.add(id)
-      const slot = spawnCounter++
+      const isGuest = !!first.visitor
+      const slot = isGuest ? 0 : spawnCounter++
       const spawn = slot * GOLDEN + rand01(id, 2) * 0.4
       const spawnR = Math.min(3.9, 1.2 + 0.85 * Math.sqrt(slot + 1))
-      node.position.set(Math.cos(spawn) * spawnR, 0, Math.sin(spawn) * spawnR)
-      constrain(node.position)
+      if (isGuest) node.position.copy(OUTSIDE).add(new THREE.Vector3(rand01(id, 7) * 0.8, 0, rand01(id, 8) * 0.8 - 0.4))
+      else {
+        node.position.set(Math.cos(spawn) * spawnR, 0, Math.sin(spawn) * spawnR)
+        constrain(node.position)
+      }
       let heading = rand01(id, 4) * Math.PI * 2 - Math.PI
       let target: THREE.Vector3 | null = null
       let wait = rand01(id, 5) * 2
@@ -171,6 +180,28 @@ export const PetLife = FrameLoop.step(
       cloud.position.set(0, 2.35, 0)
       let cloudKey = ""
       node.add(nameTag, mail, gear, drop, bubble, cloud, ...zs)
+
+      // guest state
+      const sign = makeSprite(signTexture(first.visitor ? `from ${first.visitor.fromIgloo}` : ""), 1.5, 0.3)
+      sign.position.set(0, 1.78, 0)
+      sign.visible = isGuest
+      node.add(sign)
+      const spot = GUEST_SPOT.clone().add(new THREE.Vector3(rand01(id, 9) * 1.0 - 0.5, 0, rand01(id, 10) * 0.8 - 0.4))
+      let path: Array<THREE.Vector3> = isGuest ? [DOOR.clone(), spot] : []
+      let guestArrived = false
+      let wasLeaving = false
+      let leaveAt = 0
+      let gone = false
+      const hostWorking = () => {
+        if (!node.parent) return false
+        for (const c of node.parent.children) if (c !== node && c.userData.guest !== true && c.userData.status === "working") return true
+        return false
+      }
+      const findGuest = () => {
+        if (!node.parent) return null
+        for (const c of node.parent.children) if (c !== node && c.userData.guest === true && c.userData.arrived === true) return c.position
+        return null
+      }
 
       const seen = new Set<string>((args().bubbles as ReadonlyArray<DenBubble>).map((b) => b.id))
       let bubbleAt = -1e9
@@ -243,6 +274,7 @@ export const PetLife = FrameLoop.step(
             popK = Math.min(1, Math.max(0, u / HATCH_POP))
           }
         }
+        if (gone) return
         if (egg) {
           for (const sp of [mail, gear, drop, bubble, cloud, ...zs]) sp.visible = false
           return
@@ -255,9 +287,61 @@ export const PetLife = FrameLoop.step(
 
         // --- movement
         let walking = false
-        if (status === "idle" && !egg) {
-          if (wait > 0) wait -= dt
-          else if (!target) {
+        let waveRz = 0
+        node.userData.status = status
+        node.userData.guest = isGuest
+        node.userData.arrived = guestArrived && !wasLeaving
+        if (isGuest) {
+          const leaving = args().leaving === true
+          if (leaving && !wasLeaving) {
+            wasLeaving = true
+            leaveAt = t
+            path = [DOOR.clone(), OUTSIDE.clone().add(new THREE.Vector3(0.5, 0, -0.2))]
+            bubbleAt = t
+            bubble.material.map = bubbleTexture("chat", "bye!", false)
+          }
+          if (wasLeaving && t - leaveAt < 1.3) {
+            heading = lerpAngle(heading, 0, Math.min(1, dt * 6))
+            waveRz = Math.sin(t * 16) * 0.28
+          } else if (path.length) {
+            const wp = path[0]!
+            const dx = wp.x - node.position.x
+            const dz = wp.z - node.position.z
+            const d = Math.hypot(dx, dz)
+            if (d < 0.15) {
+              path.shift()
+              if (!path.length) {
+                if (wasLeaving) {
+                  gone = true
+                  node.visible = false
+                } else {
+                  guestArrived = true
+                  if (hostWorking() && first.visitor) {
+                    bubbleAt = t
+                    bubble.material.map = bubbleTexture("chat", "\u{1F64F} " + truncate(first.visitor.taskTitle, 40), false)
+                  }
+                }
+              }
+            } else {
+              walking = true
+              node.position.x += (dx / d) * 1.25 * dt
+              node.position.z += (dz / d) * 1.25 * dt
+              heading = lerpAngle(heading, Math.atan2(dx, dz), Math.min(1, dt * 6))
+            }
+          } else {
+            heading = lerpAngle(heading, status === "working" ? 0 : Math.atan2(-node.position.x, 0.2 - node.position.z), Math.min(1, dt * 3))
+          }
+        } else if (status === "idle" && !egg) {
+          if (wait > 0) {
+            wait -= dt
+            const g = findGuest()
+            if (g && Math.hypot(g.x - node.position.x, g.z - node.position.z) < 4.5) {
+              heading = lerpAngle(heading, Math.atan2(g.x - node.position.x, g.z - node.position.z), Math.min(1, dt * 3))
+            }
+          } else if (!target) {
+            const g = findGuest()
+            if (g && Math.random() < 0.35) target = new THREE.Vector3(g.x + (Math.random() - 0.5) * 1.8, 0, g.z - 0.9 + (Math.random() - 0.5) * 0.8)
+            if (target) constrain(target)
             for (let i = 0; i < 6 && !target; i++) {
               const a = Math.random() * Math.PI * 2
               const r = 0.8 + Math.random() * (FLOOR_R - 0.8)
@@ -292,7 +376,7 @@ export const PetLife = FrameLoop.step(
             const dx = node.position.x - o.position.x
             const dz = node.position.z - o.position.z
             const d = Math.hypot(dx, dz)
-            if (d < 1.0 && d > 0.001 && status === "idle") {
+            if (d < 1.0 && d > 0.001 && status === "idle" && !isGuest) {
               const push = (1 - d) * 1.5 * dt
               node.position.x += (dx / d) * push
               node.position.z += (dz / d) * push
@@ -300,13 +384,14 @@ export const PetLife = FrameLoop.step(
             }
           }
         }
-        constrain(node.position)
+        if (!isGuest) constrain(node.position)
 
         // --- body animation
         const tt = t + phase
         const pose = petPose(status, tt, walking)
         let { y, sx, sy } = pose
-        const { rz, jx, jz } = pose
+        const { jx, jz } = pose
+        const rz = pose.rz + waveRz
         // happy hop after receiving a parcel
         const hopAt = (node.userData.hopAt as number | undefined) ?? -1e9
         const hu = (t - hopAt) / 0.8
@@ -328,6 +413,7 @@ export const PetLife = FrameLoop.step(
         }
         nameTag.position.y = status === "asleep" ? 0.95 : 1.45
         nameTag.position.x = 0
+        sign.position.y = nameTag.position.y + 0.33
 
         mail.visible = pet.unread > 0
         if (mail.visible) {

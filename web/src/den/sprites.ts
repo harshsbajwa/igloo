@@ -245,3 +245,20 @@ export const makeSprite = (map: THREE.Texture, w: number, h: number) => {
   s.renderOrder = 10
   return s
 }
+
+export const signTexture = (text: string) =>
+  tex(`sign:${text}`, 256, 52, (g) => {
+    g.font = "700 26px ui-rounded, system-ui, sans-serif"
+    const t = truncate(text, 18)
+    const w = Math.min(248, g.measureText(t).width + 30)
+    g.fillStyle = "#c98f55"
+    g.strokeStyle = "#7a4a22"
+    g.lineWidth = 4
+    roundRect(g, 128 - w / 2, 6, w, 38, 8)
+    g.fill()
+    g.stroke()
+    g.fillStyle = "#3b2410"
+    g.textAlign = "center"
+    g.textBaseline = "middle"
+    g.fillText(t, 128, 26)
+  })

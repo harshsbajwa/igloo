@@ -3,7 +3,7 @@ import * as ThreeCanvas from "@effect/ui-three/ThreeCanvas"
 import * as THREE from "three"
 import { DenEvents, DenMessage, DenModel, DenProps } from "./schema.ts"
 import type { DenPet } from "./schema.ts"
-import { Flicker, Handoffs, IceBlocks, PetLife } from "./steps.ts"
+import { DOOR, Flicker, Handoffs, IceBlocks, PetLife } from "./steps.ts"
 import { hash } from "./sprites.ts"
 
 export * from "./schema.ts"
@@ -14,6 +14,10 @@ const MAX_MEMORIES = 40
 const ICE = "#dff1ff"
 
 const petHue = (pet: DenPet) => pet.appearance.hue ?? hash(pet.id) % 360
+
+// Visitors that left props keep rendering (leaving) so they can wave and walk out of the door.
+const lastVisitors = new Map<string, DenPet>()
+const ghosts = new Map<string, { pet: DenPet; since: number }>()
 
 export const Den = Three.component({
   name: "Den",
@@ -31,6 +35,13 @@ export const Den = Three.component({
   },
   view: (h, model) => {
     const { pets, memories, bubbles, handoffs, selected } = h.props
+    const present = new Set(pets.map((p) => p.id))
+    const nowMs = Date.now()
+    for (const [id, p] of lastVisitors) if (!present.has(id) && !ghosts.has(id)) ghosts.set(id, { pet: p, since: nowMs })
+    lastVisitors.clear()
+    for (const p of pets) if (p.visitor) lastVisitors.set(p.id, p)
+    for (const [id, g] of ghosts) if (present.has(id) || nowMs - g.since > 12000) ghosts.delete(id)
+    const ghostPets = [...ghosts.values()].map((g) => g.pet)
     const flat = (color: string, extra: Record<string, unknown> = {}) =>
       h.meshStandardMaterial.set({ color, flatShading: true, roughness: 0.8, ...extra })
 
@@ -108,6 +119,16 @@ export const Den = Three.component({
 
     const accessory = (pet: DenPet) => {
       const kind = pet.appearance.accessory ?? "none"
+      if (pet.visitor) {
+        const c = `hsl(${(petHue(pet) + 180) % 360}, 70%, 52%)`
+        return h.group.key("acc").children(
+          h.mesh.set({ position: [0, 0.48, -0.5] }).children(h.boxGeometry.args(0.36, 0.42, 0.2), flat(c)),
+          h.mesh.set({ position: [0, 0.66, -0.5] }).children(h.boxGeometry.args(0.38, 0.1, 0.22), flat("#6b4a2b")),
+          h.mesh.set({ position: [-0.16, 0.5, 0.02], rotation: [0, 0, 0.1] }).children(h.boxGeometry.args(0.05, 0.5, 0.9), flat("#6b4a2b")),
+          h.mesh.set({ position: [0.16, 0.5, 0.02], rotation: [0, 0, -0.1] }).children(h.boxGeometry.args(0.05, 0.5, 0.9), flat("#6b4a2b")),
+          h.mesh.set({ position: [0, 0.74, 0], rotation: [Math.PI / 2, 0, 0] }).children(h.torusGeometry.args(0.38, 0.08, 5, 10), flat(c))
+        )
+      }
       if (kind === "scarf") {
         return h.group.key("acc").children(
           h.mesh.set({ position: [0, 0.74, 0], rotation: [Math.PI / 2, 0, 0] }).children(h.torusGeometry.args(0.38, 0.085, 5, 10), flat("#e8504a")),
@@ -124,7 +145,7 @@ export const Den = Three.component({
       return h.group.key("acc")
     }
 
-    const petView = (pet: DenPet) => {
+    const petView = (pet: DenPet, leaving = false) => {
       const lit = model.hovered === pet.id || selected === pet.id
       const hue = petHue(pet)
       return h.group
@@ -133,7 +154,7 @@ export const Den = Three.component({
         .on("click", DenMessage.ClickedPet({ id: pet.id }))
         .on("pointerenter", DenMessage.EnteredPet({ id: pet.id }))
         .on("pointerleave", DenMessage.LeftPet({ id: pet.id }))
-        .onMount(PetLife({ pet, bubbles: bubbles.filter((b) => b.agentId === pet.id) }))
+        .onMount(PetLife({ pet, bubbles: bubbles.filter((b) => b.agentId === pet.id), leaving }))
         .children(
           // contact shadow
           h.mesh.set({ position: [0, 0.012, 0], rotation: [-Math.PI / 2, 0, 0] }).children(
@@ -231,6 +252,33 @@ export const Den = Three.component({
           h.meshBasicMaterial.set({ color: "#ffffff", transparent: true, opacity: 0.25, depthWrite: false })
         ),
 
+        // ---- door arch + the snow outside, with a few far-off igloos
+        h.mesh.set({ position: [0, -0.03, 0], rotation: [-Math.PI / 2, 0, 0] }).children(
+          h.circleGeometry.args(40, 24),
+          flat("#c9dff2", { roughness: 0.9 })
+        ),
+        ...[[16, -9, 1.6], [-17, -12, 2.2], [13, -17, 1.3]].map(([x, z, r], i) =>
+          h.mesh.key(`far${i}`).set({ position: [x!, 0, z!] }).children(
+            h.sphereGeometry.args(r!, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2),
+            flat("#f4faff", { emissive: "#6fa0d0", emissiveIntensity: 0.15 })
+          )
+        ),
+        h.group
+          .set({ position: [DOOR.x, 0, DOOR.z], rotation: [0, Math.atan2(-DOOR.x, -DOOR.z), 0] })
+          .children(
+            h.mesh.set({ position: [0, 1, 0] }).children(h.torusGeometry.args(1.0, 0.2, 5, 10, Math.PI), flat("#e9f6ff")),
+            h.mesh.set({ position: [-1.0, 0.5, 0] }).children(h.boxGeometry.args(0.4, 1.0, 0.45), flat("#e9f6ff")),
+            h.mesh.set({ position: [1.0, 0.5, 0] }).children(h.boxGeometry.args(0.4, 1.0, 0.45), flat("#e9f6ff")),
+            h.mesh.set({ position: [0, 0.5, -0.25] }).children(
+              h.planeGeometry.args(2.0, 1.0),
+              h.meshBasicMaterial.set({ color: "#46689b", side: THREE.DoubleSide })
+            ),
+            h.mesh.set({ position: [0, 1.0, -0.25] }).children(
+              h.circleGeometry.args(1.0, 10, 0, Math.PI),
+              h.meshBasicMaterial.set({ color: "#46689b", side: THREE.DoubleSide })
+            )
+          ),
+
         // ---- warm firelight spill
         h.mesh.set({ position: [3.3, 0.02, 2.0], rotation: [-Math.PI / 2, 0, 0] }).children(
           h.circleGeometry.args(2.7, 24),
@@ -299,7 +347,8 @@ export const Den = Three.component({
         ),
 
         // ---- pets
-        ...pets.map(petView)
+        ...pets.map((p) => petView(p)),
+        ...ghostPets.map((p) => petView(p, true))
       )
   }
 })
