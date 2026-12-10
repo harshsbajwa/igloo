@@ -84,6 +84,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   SubmittedBefriend: {},
   ClickedAcceptNeighbor: { id: Schema.String },
   ClickedHelp: { taskId: Schema.String },
+  ClickedSendHome: { taskId: Schema.String },
   ClickedCopy: { text: Schema.String },
   ClickedChangeRole: { user: Schema.String, role: Schema.String },
   ClickedRemoveMember: { user: Schema.String },

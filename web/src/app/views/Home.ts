@@ -47,8 +47,12 @@ const petPanel = (h: H, m: AppModel) => {
           h.button.key(a.id).attr("type", "button").class("chip", a.id === helper && "chip-on")
             .on("click", AppMessage.UpdatedField({ name: "helper", value: a.id })).children(a.name)))
       ),
-      h.button.class("btn btn-primary").disabled(mine.length === 0)
-        .on("click", AppMessage.ClickedHelp({ taskId: visitor.task_id })).children("Help")
+      h.div.class("actions").children(
+        h.button.class("btn btn-primary").disabled(mine.length === 0)
+          .on("click", AppMessage.ClickedHelp({ taskId: visitor.task_id })).children("Help"),
+        h.button.class("btn btn-text")
+          .on("click", AppMessage.ClickedSendHome({ taskId: visitor.task_id })).children("Send home")
+      )
     )
   }
   if (!pet) return h.aside.class("panel panel-empty").children(h.p("Pick a pet in the igloo to see its inbox, tasks and memories."))

@@ -152,6 +152,8 @@ export const App = Html.component({
             return done({ notice: "Neighbor request sent", fields: { ...m.fields, slug: "" } })
           case "acceptNeighbor":
             return done({ notice: "You're neighbors now" })
+          case "sendHome":
+            return done({ notice: "Sent home", selected: null })
           case "helpTask":
             return done({ notice: "Help is on the way", selected: null })
           case "__unused": {
@@ -286,6 +288,7 @@ export const App = Html.component({
         const agent = field(m, "helper") || (m.agents as Rows)[0]?.id
         return agent ? $.run(Call.make({ op: "helpTask", args: { id: taskId, agent } })) : $.model
       },
+      ClickedSendHome: ({ taskId }) => $.run(Call.make({ op: "sendHome", args: { id: taskId } })),
       ClickedCreateInvite: () =>
         m.orgId
           ? $.evolve({ busy: true }).run(Call.make({ op: "createInvite", args: { org: m.orgId, email: field(m, "inviteEmail").trim(), role: field(m, "inviteRole", "member") } }))

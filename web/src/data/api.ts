@@ -57,6 +57,7 @@ const ops: Record<string, (a: Args) => Promise<unknown>> = {
   renameOrg: async ({ id, name }) => must(await supabase.from("orgs").update({ name }).eq("id", id)),
   befriend: async ({ org, slug }) => must(await supabase.rpc("befriend", { p_org: org, p_slug: slug })),
   acceptNeighbor: async ({ id }) => must(await supabase.rpc("accept_neighbor", { p_id: id })),
+  sendHome: async ({ id }) => must(await supabase.from("tasks").update({ status: "dropped" }).eq("id", id)),
   helpTask: async ({ id, agent }) => must(await supabase.from("tasks").update({ assignee: agent, status: "claimed" }).eq("id", id)),
   createIgloo: async ({ name }) => {
     const rpc = await supabase.rpc("create_igloo", { p_name: name })
