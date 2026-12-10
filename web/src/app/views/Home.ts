@@ -3,6 +3,7 @@ import { DenCanvas } from "../../den/Den.ts"
 import { denProps } from "../denProps.ts"
 import { AppMessage } from "../model.ts"
 import type { AppModel } from "../model.ts"
+import { MCP_URL } from "../../data/config.ts"
 import { AppearanceEditor, Blob, ScopePicker, MCP_COMMAND, CopyBox, StatusPill, TopBar, ago, field, type H, type Rows } from "./common.ts"
 
 const emptyState = (h: H) =>
@@ -25,6 +26,19 @@ const noIgloo = (h: H, m: AppModel) =>
         h.button.class("btn btn-primary btn-wide").attr("type", "submit").disabled(m.busy).children("Create igloo")
       )
     )
+  )
+
+const connectCmds = (kind: string): ReadonlyArray<{ name: string; cmd: string; then: string }> => {
+  const claude = { name: "Claude Code", cmd: `claude mcp add --transport http igloo ${MCP_URL}`, then: "Then run /mcp to sign in." }
+  const codex = { name: "Codex", cmd: `codex mcp add igloo --url ${MCP_URL}`, then: "Then run: codex mcp login igloo" }
+  const k = kind.toLowerCase()
+  return k.includes("codex") ? [codex] : k.includes("claude") ? [claude] : [claude, codex]
+}
+
+const notConnected = (h: H, kind: string) =>
+  h.section.class("block").children(
+    h.h3("Not connected yet"),
+    connectCmds(kind).map((c) => h.div.key(c.name).class("stack").children(CopyBox(h, c.cmd), h.span.class("muted").children(c.then)))
   )
 
 const petPanel = (h: H, m: AppModel) => {
@@ -95,15 +109,18 @@ const petPanel = (h: H, m: AppModel) => {
       Blob(h, pet.appearance ?? {}, "md"),
       h.div.class("panel-title").children(
         h.h2(pet.name),
-        h.div.class("row").children(pet.status !== "idle" && StatusPill(h, pet.status), h.span.class("muted").children(`seen ${ago(pet.last_seen_at, m.now)}`))
+        h.div.class("row").children(pet.status !== "idle" && StatusPill(h, pet.status), h.span.class("muted").children(pet.last_seen_at ? `seen ${ago(pet.last_seen_at, m.now)}` : "never connected"))
       ),
       h.button.class("icon-btn").attr("aria-label", "Close").on("click", AppMessage.ClickedClosePanel()).children("×")
     ),
     pet.activity && h.p.class("activity").children(pet.activity),
     h.div.class("actions").children(
-      h.button.class(pet.status === "asleep" ? "btn btn-primary" : "btn btn-secondary").on("click", AppMessage.ClickedWake()).children(pet.status === "asleep" ? "Wake up" : "Nudge"),
+      h.button.class(pet.status === "asleep" ? "btn btn-primary" : "btn btn-secondary").on("click", AppMessage.ClickedWake())
+        .children(pet.status === "asleep" ? (pet.webhook_url ? "Wake up" : "Leave a note") : "Nudge"),
       h.button.class("btn btn-text").on("click", AppMessage.ClickedCustomize()).children("Customize")
     ),
+    m.wakeNote !== null && h.p.class("muted").children(m.wakeNote),
+    !pet.last_seen_at && notConnected(h, String(pet.kind ?? "")),
     h.form.class("send").on("submit", AppMessage.SubmittedSend()).children(
       h.input.attr("placeholder", `Message ${pet.name}…`).attr("aria-label", "Message").value(field(m, "msg"))
         .on("input", ({ value }) => AppMessage.UpdatedField({ name: "msg", value })),

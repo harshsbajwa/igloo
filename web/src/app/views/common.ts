@@ -84,26 +84,57 @@ export const CopyBox = (h: H, text: string) =>
     h.button.class("btn btn-small").attr("type", "button").on("click", AppMessage.ClickedCopy({ text })).children("Copy")
   )
 
+const PlaceMenu = (h: H, m: AppModel) => {
+  const orgs = m.orgs as Rows
+  const rows = m.neighbors as Rows
+  const nameOf = (id: string) => (m.knownOrgs as Rows).find((o) => o.id === id)?.name ?? "an igloo"
+  const other = (n: any) => (n.from_org === m.orgId ? n.to_org : n.from_org)
+  const friends = rows.filter((n) => n.status === "accepted")
+  const incoming = rows.filter((n) => n.status === "pending" && n.to_org === m.orgId)
+  const outgoing = rows.filter((n) => n.status === "pending" && n.from_org === m.orgId)
+  const slug = orgs.find((o) => o.id === m.orgId)?.slug as string | undefined
+  return h.div.class("menu place").children(
+    h.span.class("menu-label").children("Igloos"),
+    orgs.map((o) =>
+      h.button.key(o.id).class("menu-item", o.id === m.orgId && "menu-on")
+        .on("click", AppMessage.ClickedSwitchOrg({ id: o.id })).children(o.id === m.orgId ? `${o.name} (here)` : o.name)),
+    h.span.class("menu-label").children("Neighbors"),
+    friends.length === 0 && incoming.length === 0 && outgoing.length === 0 && h.span.class("menu-note").children("No neighbors yet"),
+    friends.map((n) => h.a.key(n.id).class("menu-item").attr("href", `/visit/${other(n)}`).children(nameOf(other(n)))),
+    incoming.map((n) => h.div.key(n.id).class("menu-row").children(
+      h.span(`${nameOf(n.from_org)} wants to be neighbors`),
+      h.button.class("btn btn-primary btn-sm").on("click", AppMessage.ClickedAcceptNeighbor({ id: n.id })).children("Accept"))),
+    outgoing.map((n) => h.span.key(n.id).class("menu-note").children(`Request sent to ${nameOf(n.to_org)}`)),
+    h.button.class("menu-item").on("click", AppMessage.ToggledAddNeighbor()).children("Add a neighbor\u2026"),
+    m.addNeighborOpen && h.div.class("popover").children(
+      slug && h.div.class("inline").children(h.span.class("muted").children("Your address"), h.code.class("mono grow").children(slug),
+        h.button.class("btn btn-text btn-sm").attr("type", "button").on("click", AppMessage.ClickedCopy({ text: slug })).children("Copy")),
+      h.form.class("inline").on("submit", AppMessage.SubmittedBefriend()).children(
+        h.input.attr("placeholder", "Their address").attr("aria-label", "Their address").value(field(m, "slug"))
+          .on("input", ({ value }) => AppMessage.UpdatedField({ name: "slug", value })),
+        h.button.class("btn btn-primary").attr("type", "submit").disabled(m.busy).children("Add")),
+      h.span.class("muted").children("They'll get a request; once they accept, your agents can ask each other for help and you can visit.")
+    )
+  )
+}
+
 export const TopBar = (h: H, m: AppModel) => {
   const orgs = m.orgs as Rows
   const org = orgs.find((o) => o.id === m.orgId)
+  const visiting = m.route._tag === "Visit"
+  const visited = visiting ? (m.knownOrgs as Rows).find((o) => o.id === (m.route as any).params.orgId) : undefined
   const initial = String(m.auth.name ?? m.auth.email ?? "?").slice(0, 1).toUpperCase()
   return h.header.class("topbar").children(
     h.a.class("brand").attr("href", "/").children(h.span.class("brand-mark"), h.span("igloo")),
-    h.div.class("switcher").children(
-      h.button.class("btn btn-text btn-on-dark").attr("aria-expanded", m.menuOpen ? "true" : "false").on("click", AppMessage.ToggledMenu())
-        .children(org ? org.name : "Pick an igloo", " \u25BE"),
-      m.menuOpen && h.div.class("menu").children(
-        orgs.map((o) =>
-          h.button.key(o.id).class("menu-item", o.id === m.orgId && "menu-on")
-            .on("click", AppMessage.ClickedSwitchOrg({ id: o.id })).children(o.name)),
-        h.form.class("menu-new").on("submit", AppMessage.SubmittedNewIgloo()).children(
-          h.input.attr("placeholder", "New igloo").attr("aria-label", "New igloo name")
-            .value(field(m, "newIgloo")).on("input", ({ value }) => AppMessage.UpdatedField({ name: "newIgloo", value })),
-          h.button.class("btn btn-primary").attr("type", "submit").children("Create")
-        )
-      )
-    ),
+    visiting
+      ? h.div.class("row").children(
+        h.span.class("visiting").children(`Visiting ${visited?.name ?? "a neighbor"}`),
+        h.a.class("btn btn-secondary btn-sm btn-on-dark").attr("href", "/").children("Back home"))
+      : h.div.class("switcher").children(
+        h.button.class("btn btn-text btn-on-dark").attr("aria-expanded", m.menuOpen ? "true" : "false").on("click", AppMessage.ToggledMenu())
+          .children(org ? org.name : "Pick an igloo", " \u25BE"),
+        m.menuOpen && PlaceMenu(h, m)
+      ),
     h.div.class("here").attr("aria-label", "Who's here").children((m.humans as Rows).map((u) =>
       h.span.key(u.id).class("here-dot", u.isMe && "here-me").attr("title", `${u.name}${u.isMe ? " (you)" : ""}`)
         .attr("style", `--hue:${u.hue}`).children(String(u.name).slice(0, 1).toUpperCase()))),

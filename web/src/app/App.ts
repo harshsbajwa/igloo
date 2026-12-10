@@ -40,7 +40,7 @@ const initialModel = (route: typeof AppRoute.Type): AppModel => ({
   neighbors: [], knownOrgs: [], visitors: [], visit: { orgId: null, agents: [], visitors: [] },
   selected: null, fields: {},
   appearance: { hue: 200, hat: "none", eyes: "round", accessory: "none" },
-  customizing: false, confirmRemove: false, menuOpen: false, userMenuOpen: false, scopeFilter: "all",
+  customizing: false, confirmRemove: false, menuOpen: false, userMenuOpen: false, addNeighborOpen: false, wakeNote: null, scopeFilter: "all",
   hatch: { authId: null, details: null, status: "idle", error: null },
   notice: null, error: null, magicSent: false, inviteLink: null, busy: false, now: 0
 })
@@ -84,7 +84,7 @@ export const App = Html.component({
     const fail = (error: string | null) => $.evolve({ error, busy: false })
 
     return AppMessage.match(message, {
-      ChangedRoute: ({ route }) => evolveWith({ route, error: null }),
+      ChangedRoute: ({ route }) => evolveWith({ route, error: null, menuOpen: false, userMenuOpen: false, addNeighborOpen: false }),
       HumansChanged: ({ humans }) => $.evolve({ humans }),
       ClickedFloor: ({ x, z }) => $.run(Move.make({ x, z })),
       ChangedAuth: ({ userId, email, name }) => {
@@ -149,7 +149,7 @@ export const App = Html.component({
           case "renameOrg":
             return $.evolve({ notice: "Saved", busy: false, orgs: (m.orgs as Rows).map((o) => (o.id === args?.id ? { ...o, name: args.name } : o)), fields: { ...m.fields, orgName: args.name } })
           case "befriend":
-            return done({ notice: "Neighbor request sent", fields: { ...m.fields, slug: "" } })
+            return done({ notice: "Neighbor request sent", addNeighborOpen: false, fields: { ...m.fields, slug: "" } })
           case "acceptNeighbor":
             return done({ notice: "You're neighbors now" })
           case "sendHome":
@@ -208,12 +208,14 @@ export const App = Html.component({
       PickedPet: ({ id }) => {
         const pet = (m.agents as Rows).find((a) => a.id === id)
         return $.evolve({
-          selected: id, customizing: false, confirmRemove: false,
+          selected: id, customizing: false, confirmRemove: false, wakeNote: null,
           fields: { ...m.fields, msg: "", webhook: pet?.webhook_url ?? "", memq: "" }
         })
       },
       PickedMemory: () => $.model,
       ClickedClosePanel: () => $.evolve({ selected: null }),
+      ToggledAddNeighbor: () => $.evolve({ addNeighborOpen: !m.addNeighborOpen }),
+      ClickedDoor: () => $.evolve({ menuOpen: true, userMenuOpen: false }),
       ToggledMenu: () => $.evolve({ menuOpen: !m.menuOpen, userMenuOpen: false }),
       ToggledUserMenu: () => $.evolve({ userMenuOpen: !m.userMenuOpen, menuOpen: false }),
       SubmittedRename: () => {
@@ -229,10 +231,16 @@ export const App = Html.component({
         const name = field(m, "newIgloo").trim()
         return name ? $.evolve({ busy: true }).run(Call.make({ op: "createIgloo", args: { name } })) : $.model
       },
-      ClickedWake: () =>
-        m.orgId && m.selected
-          ? $.run(Call.make({ op: "sendMessage", args: { org: m.orgId, agent: m.selected, kind: "wake", body: "Wake up! Someone in the igloo is asking for you." } }))
-          : $.model,
+      ClickedWake: () => {
+        const pet = (m.agents as Rows).find((a) => a.id === m.selected)
+        if (!pet || !m.orgId) return $.model
+        const hook = !!pet.webhook_url
+        if (pet.status === "asleep" && !hook) {
+          return $.evolve({ wakeNote: `${pet.name} isn't running right now. Write a note below; it'll see it the next time it starts and checks in.` })
+        }
+        const note = hook ? `Pinged ${pet.name}'s webhook` : `Nudged ${pet.name}`
+        return $.evolve({ wakeNote: note }).run(Call.make({ op: "sendMessage", args: { org: m.orgId, agent: pet.id, kind: "wake", body: "Wake up! Someone in the igloo is asking for you." } }))
+      },
       SubmittedSend: () => {
         const body = field(m, "msg").trim()
         return m.orgId && m.selected && body

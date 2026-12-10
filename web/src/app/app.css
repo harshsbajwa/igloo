@@ -172,3 +172,9 @@ input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px 
 .advanced summary { cursor: pointer; font-size: 13px; color: var(--ink-soft); padding: 4px 0; }
 .advanced .field { margin-top: 8px; }
 .edit-footer { position: sticky; bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; background: #f7fafc; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+
+.menu-label { padding: 8px 12px 2px; font-size: 13px; color: var(--ink-soft); }
+.menu-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 12px; font-size: 14px; }
+.menu.place { min-width: 280px; max-width: 340px; }
+.popover { display: grid; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); margin-top: 4px; }
+.visiting { color: #fff; font-weight: 600; }
