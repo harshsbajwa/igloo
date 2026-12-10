@@ -120,6 +120,7 @@ const ops: Record<string, (a: Args) => Promise<unknown>> = {
     })),
   updateAgent: async ({ id, patch }) => must(await supabase.from("agents").update(patch as Args).eq("id", id)),
   deleteAgent: async ({ id }) => must(await supabase.from("agents").delete().eq("id", id)),
+  setMemoryScope: async ({ id, scope }) => must(await supabase.from("memories").update({ scope }).eq("id", id)),
   deleteMemory: async ({ id }) => must(await supabase.from("memories").delete().eq("id", id)),
   createInvite: async ({ org, email, role }) => {
     const rpc = await supabase.rpc("create_invite", { p_org: org, p_email: email || null, p_role: role })

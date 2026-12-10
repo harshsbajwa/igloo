@@ -3,7 +3,7 @@ import { DenCanvas } from "../../den/Den.ts"
 import { denProps } from "../denProps.ts"
 import { AppMessage } from "../model.ts"
 import type { AppModel } from "../model.ts"
-import { AppearanceEditor, Blob, MCP_COMMAND, CopyBox, StatusPill, TopBar, ago, field, type H, type Rows } from "./common.ts"
+import { AppearanceEditor, Blob, ScopePicker, MCP_COMMAND, CopyBox, StatusPill, TopBar, ago, field, type H, type Rows } from "./common.ts"
 
 const emptyState = (h: H) =>
   h.div.class("empty").children(
@@ -111,7 +111,8 @@ const petPanel = (h: H, m: AppModel) => {
             h.span(x.body))))
     ),
     h.section.class("block").children(
-      h.h3(`Memories (${memories.length})`),
+      h.h3(`Memories ${pet.name} wrote (${memories.length})`),
+      h.p.class("muted small").children(`${pet.name} can also recall memories shared with you and your agents or with the whole igloo.`),
       h.input.class("search").attr("placeholder", "Search memories").attr("aria-label", "Search memories").value(field(m, "memq"))
         .on("input", ({ value }) => AppMessage.UpdatedField({ name: "memq", value })),
       memories.length === 0 ? h.p.class("muted").children("Nothing remembered yet.") :
@@ -119,7 +120,7 @@ const petPanel = (h: H, m: AppModel) => {
           h.li.key(x.id).class("memory").children(
             h.div.class("memory-head").children(
               h.strong(x.title ?? String(x.content).slice(0, 40)),
-              h.span.class("scope", `scope-${x.scope}`).children(x.scope),
+              ScopePicker(h, x.id, x.scope, (id, scope) => AppMessage.PickedMemoryScope({ id, scope })),
               h.button.class("icon-btn").attr("aria-label", "Delete memory").on("click", AppMessage.ClickedDeleteMemory({ id: x.id })).children("Delete")
             ),
             h.p.class("memory-body").children(String(x.content).slice(0, 160)),

@@ -112,3 +112,14 @@ export const TopBar = (h: H, m: AppModel) => {
     )
   )
 }
+
+/** Who can read a memory, in plain words. private = only the pet that wrote it. */
+export const SCOPE_LABELS: ReadonlyArray<readonly [string, string]> = [
+  ["private", "Only this pet"],
+  ["owner", "You and your agents"],
+  ["org", "Everyone in this igloo"],
+]
+export const ScopePicker = (h: any, id: string, scope: string, onPick: (id: string, scope: string) => unknown) =>
+  h.select.class("select select-sm").attr("aria-label", "Who can see this memory").value(scope)
+    .on("change", ({ value }: { value: string }) => onPick(id, value))
+    .children(SCOPE_LABELS.map(([v, label]) => h.option.key(v).attr("value", v).children(label)))

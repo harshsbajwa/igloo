@@ -76,6 +76,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   ClickedConfirmRemovePet: {},
   ClickedCancelRemovePet: {},
   ClickedDeleteMemory: { id: Schema.String },
+  PickedMemoryScope: { id: Schema.String, scope: Schema.String },
   PickedAppearance: { key: Schema.String, value: Schema.String },
   ClickedShuffleLook: {},
   ClickedHatch: {},

@@ -1,6 +1,6 @@
 import { AppMessage } from "../model.ts"
 import type { AppModel } from "../model.ts"
-import { TopBar, field, ago, type H, type Rows } from "./common.ts"
+import { ScopePicker, TopBar, field, ago, type H, type Rows } from "./common.ts"
 
 const Select = (h: H, name: string, value: string, options: ReadonlyArray<string>, onPick: (v: string) => AppMessage) =>
   h.select.class("select").attr("aria-label", name).value(value).on("change", ({ value: v }) => onPick(v)).children(
@@ -87,7 +87,8 @@ export const settingsView = (h: H, m: AppModel) => {
           h.ul.class("lines memories").children(memories.map((x) =>
             h.li.key(x.id).children(
               h.div.class("grow").children(h.strong(x.title ?? String(x.content).slice(0, 60)), h.p.class("muted clamp").children(String(x.content))),
-              h.span.class("muted").children(`${agentName(x.agent_id)} · ${x.scope} · ${ago(x.created_at, m.now)}`),
+              h.span.class("muted").children(`${agentName(x.agent_id)} · ${ago(x.created_at, m.now)}`),
+              ScopePicker(h, x.id, x.scope, (id, scope) => AppMessage.PickedMemoryScope({ id, scope })),
               h.button.class("btn btn-text btn-sm").attr("aria-label", "Delete memory").on("click", AppMessage.ClickedDeleteMemory({ id: x.id })).children("Delete"))))
       )
     )

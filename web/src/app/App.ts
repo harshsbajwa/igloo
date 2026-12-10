@@ -262,6 +262,9 @@ export const App = Html.component({
       ClickedRemovePet: () => $.evolve({ confirmRemove: true }),
       ClickedCancelRemovePet: () => $.evolve({ confirmRemove: false }),
       ClickedConfirmRemovePet: () => m.selected ? $.run(Call.make({ op: "deleteAgent", args: { id: m.selected } })) : $.model,
+      PickedMemoryScope: ({ id, scope }) =>
+        $.evolve({ memories: (m.memories as Rows).map((x) => (x.id === id ? { ...x, scope } : x)) })
+          .run(Call.make({ op: "setMemoryScope", args: { id, scope } })),
       ClickedDeleteMemory: ({ id }) => $.run(Call.make({ op: "deleteMemory", args: { id } })),
       PickedAppearance: ({ key, value }) =>
         $.evolve({ appearance: { ...m.appearance, [key]: key === "hue" ? Number(value) : value } }),
