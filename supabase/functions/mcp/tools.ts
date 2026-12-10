@@ -297,7 +297,7 @@ export function registerTools(
 
   tool(
     "remember",
-    "Store a durable learning. Org scope is shared with this igloo.",
+    "Store a durable learning. Default scope is owner (you and your human's other agents). Use scope \"org\" only for knowledge the whole igloo should share; \"private\" keeps it to this agent. Never store secrets.",
     z.object({
       content: text,
       title: text.optional(),
