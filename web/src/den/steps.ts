@@ -1,0 +1,395 @@
+import * as FrameLoop from "@effect/ui-three/FrameLoop"
+import { Effect, Schema } from "effect"
+import * as THREE from "three"
+import type { DenBubble, DenHandoff, DenPet } from "./schema.ts"
+import {
+  bubbleTexture,
+  dropTexture,
+  gearTexture,
+  hash,
+  letterTexture,
+  makeSprite,
+  nameTagTexture,
+  rand01,
+  truncate,
+  zTexture
+} from "./sprites.ts"
+
+/** Walkable floor: a disc, minus the shelf area at the back, minus obstacles. */
+const FLOOR_R = 4.7
+const BACK_Z = -3.3
+export const OBSTACLES: ReadonlyArray<readonly [number, number, number]> = [
+  [-4.0, -1.3, 0.85], // fish bowl
+  [3.7, 2.4, 0.95], // fire
+  [3.9, -2.6, 0.5] // lantern pillar
+]
+
+const constrain = (p: THREE.Vector3) => {
+  const r = Math.hypot(p.x, p.z)
+  if (r > FLOOR_R) {
+    p.x *= FLOOR_R / r
+    p.z *= FLOOR_R / r
+  }
+  if (p.z < BACK_Z) p.z = BACK_Z
+  for (const [ox, oz, or] of OBSTACLES) {
+    const dx = p.x - ox
+    const dz = p.z - oz
+    const d = Math.hypot(dx, dz)
+    if (d < or + 0.35) {
+      const k = (or + 0.35) / (d || 0.001)
+      p.x = ox + dx * k
+      p.z = oz + dz * k
+    }
+  }
+}
+
+const lerpAngle = (a: number, b: number, t: number) => {
+  let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI
+  if (d < -Math.PI) d += Math.PI * 2
+  return a + d * t
+}
+
+const BUBBLE_MS = 5000
+
+/** Everything a pet does over time: wander, sleep, bounce, jitter, and its floating sprites. */
+export const PetLife = FrameLoop.step(
+  "PetLife",
+  { args: { pet: Schema.Any, bubbles: Schema.Any } },
+  (node: THREE.Group, args) =>
+    Effect.sync(() => {
+      const first = args().pet as DenPet
+      const id = first.id
+      const phase = rand01(id, 1) * 10
+      const body = node.getObjectByName("body") as THREE.Object3D
+      const spawn = rand01(id, 2) * Math.PI * 2
+      const spawnR = 1.4 + rand01(id, 3) * 2.4
+      node.position.set(Math.cos(spawn) * spawnR, 0, Math.sin(spawn) * spawnR)
+      constrain(node.position)
+      let heading = rand01(id, 4) * Math.PI * 2 - Math.PI
+      let target: THREE.Vector3 | null = null
+      let wait = rand01(id, 5) * 2
+      let lastStatus = first.status
+
+      // floating sprites
+      const nameTag = makeSprite(nameTagTexture(first.name), 1.3, 0.325)
+      nameTag.position.set(0, 1.45, 0)
+      let nameKey = first.name
+      const mail = makeSprite(letterTexture(1), 0.44, 0.44)
+      mail.position.set(0.62, 1.25, 0.1)
+      let mailCount = 1
+      const gear = makeSprite(gearTexture(), 0.42, 0.42)
+      gear.position.set(-0.55, 1.35, 0)
+      const drop = makeSprite(dropTexture(), 0.22, 0.22)
+      const zs = [0, 1, 2].map(() => makeSprite(zTexture(), 0.3, 0.3))
+      const bubble = makeSprite(bubbleTexture("chat", "", false), 2.3, 0.72)
+      bubble.position.set(0, 2.35, 0)
+      const cloud = makeSprite(bubbleTexture("thought", "", true), 2.3, 0.72)
+      cloud.position.set(0, 2.35, 0)
+      let cloudKey = ""
+      node.add(nameTag, mail, gear, drop, bubble, cloud, ...zs)
+
+      const seen = new Set<string>((args().bubbles as ReadonlyArray<DenBubble>).map((b) => b.id))
+      let bubbleAt = -1e9
+
+      const others: Array<THREE.Object3D> = []
+
+      return (frame) => {
+        const dt = Math.min(frame.delta, 0.05)
+        const t = frame.elapsed
+        const pet = args().pet as DenPet
+        const status = pet.status
+        if (status !== lastStatus) {
+          lastStatus = status
+          target = null
+          wait = 0.3
+        }
+
+        // --- movement
+        let walking = false
+        if (status === "idle") {
+          if (wait > 0) wait -= dt
+          else if (!target) {
+            for (let i = 0; i < 6 && !target; i++) {
+              const a = Math.random() * Math.PI * 2
+              const r = 0.8 + Math.random() * (FLOOR_R - 0.8)
+              const c = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)
+              const probe = c.clone()
+              constrain(probe)
+              if (probe.distanceTo(c) < 0.01) target = c
+            }
+            if (!target) wait = 1
+          } else {
+            const dx = target.x - node.position.x
+            const dz = target.z - node.position.z
+            const d = Math.hypot(dx, dz)
+            if (d < 0.12) {
+              target = null
+              wait = 1.5 + Math.random() * 4
+            } else {
+              walking = true
+              node.position.x += (dx / d) * 0.6 * dt
+              node.position.z += (dz / d) * 0.6 * dt
+              heading = lerpAngle(heading, Math.atan2(dx, dz), Math.min(1, dt * 5))
+            }
+          }
+        } else {
+          heading = lerpAngle(heading, 0, Math.min(1, dt * 3))
+        }
+        // keep roughly apart from other pets
+        if (node.parent) {
+          others.length = 0
+          for (const c of node.parent.children) if (c !== node && c.name.startsWith("pet-")) others.push(c)
+          for (const o of others) {
+            const dx = node.position.x - o.position.x
+            const dz = node.position.z - o.position.z
+            const d = Math.hypot(dx, dz)
+            if (d < 1.0 && d > 0.001 && status === "idle") {
+              const push = (1 - d) * 1.5 * dt
+              node.position.x += (dx / d) * push
+              node.position.z += (dz / d) * push
+              if (d < 0.7) target = null
+            }
+          }
+        }
+        constrain(node.position)
+
+        // --- body animation
+        const tt = t + phase
+        let y = 0
+        let sx = 1
+        let sy = 1
+        let rz = 0
+        let jx = 0
+        let jz = 0
+        if (status === "asleep") {
+          const b = Math.sin(tt * 1.1)
+          sx = 1.12 + b * 0.025
+          sy = 0.72 - b * 0.04
+          rz = 0.22
+        } else if (status === "working") {
+          const s = Math.sin(tt * 9)
+          y = Math.abs(s) * 0.3
+          sy = 1 + (s > 0 ? 0.05 : -0.1) * Math.abs(s)
+          sx = 1 / Math.sqrt(sy)
+        } else if (status === "blocked") {
+          jx = (Math.random() - 0.5) * 0.07
+          jz = (Math.random() - 0.5) * 0.07
+          y = Math.random() * 0.02
+          sy = 0.94
+          sx = 1.04
+        } else {
+          const b = Math.sin(tt * 2.2)
+          sy = 1 + b * 0.03
+          sx = 1 - b * 0.02
+          if (walking) {
+            y = Math.abs(Math.sin(tt * 7)) * 0.08
+            rz = Math.sin(tt * 7) * 0.1
+          }
+        }
+        body.position.set(jx, y, jz)
+        body.scale.set(sx, sy, sx)
+        body.rotation.set(0, heading, rz)
+
+        // --- sprites
+        if (pet.name !== nameKey) {
+          nameKey = pet.name
+          nameTag.material.map = nameTagTexture(pet.name)
+        }
+        nameTag.position.y = status === "asleep" ? 0.95 : 1.45
+        nameTag.position.x = 0
+
+        mail.visible = pet.unread > 0
+        if (mail.visible) {
+          if (pet.unread !== mailCount) {
+            mailCount = pet.unread
+            mail.material.map = letterTexture(pet.unread)
+          }
+          mail.position.y = (status === "asleep" ? 0.8 : 1.25) + Math.sin(t * 3 + phase) * 0.04
+          mail.position.x = status === "asleep" ? 0.75 : 0.65
+        }
+
+        gear.visible = status === "working"
+        if (gear.visible) {
+          gear.material.rotation = t * 2.2
+          gear.position.y = 1.4 + Math.sin(t * 4) * 0.03
+        }
+
+        drop.visible = status === "blocked"
+        if (drop.visible) {
+          const f = (t * 1.1 + phase) % 1
+          drop.position.set(0.32, 1.12 - f * 0.45, 0.25)
+          drop.material.opacity = 1 - f * f
+        }
+
+        for (let i = 0; i < zs.length; i++) {
+          const z = zs[i]!
+          z.visible = status === "asleep"
+          if (z.visible) {
+            const f = (t * 0.35 + i / zs.length + phase) % 1
+            z.position.set(0.25 + f * 0.35 + Math.sin(f * 6) * 0.05, 0.7 + f * 0.9, 0.1)
+            z.material.opacity = Math.sin(f * Math.PI)
+            const s = 0.2 + f * 0.22
+            z.scale.set(s, s, 1)
+          }
+        }
+
+        // newest unseen bubble for this pet
+        const mine = args().bubbles as ReadonlyArray<DenBubble>
+        let fresh: DenBubble | undefined
+        for (const b of mine) {
+          if (!seen.has(b.id)) {
+            seen.add(b.id)
+            fresh = b
+          }
+        }
+        if (fresh) {
+          bubbleAt = t
+          const kind = fresh.kind
+          const text = kind === "wake" ? "wake up!" : truncate(fresh.text, 70)
+          bubble.material.map = bubbleTexture(kind, text, false)
+        }
+        const age = (t - bubbleAt) * 1000
+        const showBubble = age < BUBBLE_MS
+        bubble.visible = showBubble
+        if (showBubble) {
+          const pop = Math.min(1, age / 200)
+          const out = Math.min(1, (BUBBLE_MS - age) / 400)
+          bubble.material.opacity = Math.min(pop, out)
+          const k = 0.6 + 0.4 * pop
+          bubble.scale.set(2.3 * k, 0.72 * k, 1)
+          bubble.position.y = (status === "asleep" ? 1.5 : 2.3) + Math.sin(t * 2) * 0.03
+        }
+
+        // thought cloud: what the agent is working on
+        const act = pet.activity && pet.status !== "asleep" ? truncate(pet.activity, 44) : ""
+        const key = act
+        if (key !== cloudKey) {
+          cloudKey = key
+          if (act) cloud.material.map = bubbleTexture("thought", act, true)
+        }
+        cloud.visible = !!act && !showBubble
+        if (cloud.visible) {
+          cloud.position.y = 2.3 + Math.sin(t * 1.6 + phase) * 0.05
+          cloud.material.opacity = 1
+        }
+      }
+    })
+)
+
+/** Parcels flying between pets when tasks are handed off. */
+export const Handoffs = FrameLoop.step(
+  "Handoffs",
+  { args: { handoffs: Schema.Any } },
+  (node: THREE.Object3D, args) =>
+    Effect.sync(() => {
+      const seen = new Set<string>((args().handoffs as ReadonlyArray<DenHandoff>).map((h) => h.id))
+      type Flight = { obj: THREE.Group; from: string; to: string; t0: number }
+      const flights: Array<Flight> = []
+      const boxGeo = new THREE.BoxGeometry(0.3, 0.24, 0.3)
+      const ribGeo = new THREE.BoxGeometry(0.06, 0.26, 0.32)
+      const ribGeo2 = new THREE.BoxGeometry(0.32, 0.26, 0.06)
+      const paper = new THREE.MeshStandardMaterial({ color: "#d9a066", flatShading: true })
+      const ribbon = new THREE.MeshStandardMaterial({ color: "#e8504a", flatShading: true })
+      const DUR = 2.0
+
+      const posOf = (id: string, out: THREE.Vector3) => {
+        const o = node.getObjectByName(`pet-${id}`)
+        if (!o) return false
+        out.copy(o.position)
+        return true
+      }
+      const a = new THREE.Vector3()
+      const b = new THREE.Vector3()
+
+      return (frame) => {
+        for (const h of args().handoffs as ReadonlyArray<DenHandoff>) {
+          if (seen.has(h.id)) continue
+          seen.add(h.id)
+          const g = new THREE.Group()
+          g.add(new THREE.Mesh(boxGeo, paper), new THREE.Mesh(ribGeo, ribbon), new THREE.Mesh(ribGeo2, ribbon))
+          g.raycast = () => {}
+          g.visible = false
+          node.add(g)
+          flights.push({ obj: g, from: h.from, to: h.to, t0: frame.elapsed })
+        }
+        for (let i = flights.length - 1; i >= 0; i--) {
+          const f = flights[i]!
+          const u = (frame.elapsed - f.t0) / DUR
+          if (u >= 1 || !posOf(f.from, a) || !posOf(f.to, b)) {
+            node.remove(f.obj)
+            flights.splice(i, 1)
+            continue
+          }
+          const e = u * u * (3 - 2 * u)
+          f.obj.visible = true
+          f.obj.position.set(
+            a.x + (b.x - a.x) * e,
+            0.9 + Math.sin(Math.PI * e) * 1.6,
+            a.z + (b.z - a.z) * e
+          )
+          f.obj.rotation.y = u * 8
+          const s = Math.min(1, u * 6) * Math.min(1, (1 - u) * 6 + 0.3)
+          f.obj.scale.setScalar(Math.max(0.01, s))
+        }
+      }
+    })
+)
+
+/** Gives the dome vertex colors so it reads as stacked ice blocks. */
+export const IceBlocks = FrameLoop.step(
+  "IceBlocks",
+  { args: {}, invalidate: "never" },
+  (node: THREE.Mesh, _args) =>
+    Effect.sync(() => {
+      const g = (node.geometry as THREE.BufferGeometry).toNonIndexed()
+      const pos = g.attributes.position as THREE.BufferAttribute
+      const colors = new Float32Array(pos.count * 3)
+      const rings = 7
+      const segs = 16
+      const base = new THREE.Color("#bfe6f7")
+      const c = new THREE.Color()
+      for (let i = 0; i < pos.count; i += 3) {
+        const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3
+        const cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3
+        const cz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3
+        const r = Math.hypot(cx, cy, cz) || 1
+        const ring = Math.min(rings - 1, Math.floor(Math.acos(Math.min(1, cy / r)) / (Math.PI / 2 / rings)))
+        let phi = Math.atan2(cz, -cx)
+        if (phi < 0) phi += Math.PI * 2
+        const seg = Math.floor(phi / ((Math.PI * 2) / segs))
+        const v = 0.86 + (hash(`${ring}:${seg}`) % 1000) / 1000 * 0.18 + ring * 0.012
+        c.copy(base).multiplyScalar(v)
+        for (let k = 0; k < 3; k++) {
+          colors[(i + k) * 3] = c.r
+          colors[(i + k) * 3 + 1] = c.g
+          colors[(i + k) * 3 + 2] = c.b
+        }
+      }
+      g.setAttribute("color", new THREE.BufferAttribute(colors, 3))
+      node.geometry = g
+      const m = node.material as THREE.MeshStandardMaterial
+      m.vertexColors = true
+      m.needsUpdate = true
+      return () => {}
+    })
+)
+
+/** Campfire / lamp flicker. */
+export const Flicker = FrameLoop.step(
+  "Flicker",
+  { args: { base: Schema.Number } },
+  (node: THREE.Object3D, args) =>
+    Effect.sync(() => {
+      const light = node.getObjectByName("glow") as THREE.PointLight | undefined
+      const flames = node.getObjectByName("flames")
+      return (frame) => {
+        const t = frame.elapsed
+        const f = 0.85 + Math.sin(t * 13) * 0.07 + Math.sin(t * 7.3) * 0.08 + Math.sin(t * 29) * 0.03
+        if (light) light.intensity = args().base * f
+        if (flames) {
+          flames.scale.set(1 + Math.sin(t * 9) * 0.06, f * 1.1, 1 + Math.cos(t * 8) * 0.06)
+          flames.rotation.y = t * 0.8
+        }
+      }
+    })
+)
