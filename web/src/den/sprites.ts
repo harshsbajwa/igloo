@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { PALETTE } from "./palette.ts"
 
 /** Deterministic string hash (FNV-1a), 0..2^32. */
 export const hash = (s: string): number => {
@@ -72,7 +73,7 @@ export const nameTagTexture = (name: string) =>
   tex(`name:${name}`, 256, 64, (g) => {
     g.font = "700 30px ui-rounded, 'SF Pro Rounded', system-ui, sans-serif"
     const w = Math.min(244, g.measureText(truncate(name, 14)).width + 36)
-    g.fillStyle = "rgba(20,40,70,0.72)"
+    g.fillStyle = "rgba(18,36,67,0.85)"
     roundRect(g, 128 - w / 2, 8, w, 48, 24)
     g.fill()
     g.fillStyle = "#fff"
@@ -82,34 +83,45 @@ export const nameTagTexture = (name: string) =>
   })
 
 export const letterTexture = (count: number) =>
-  tex(`mail:${Math.min(count, 9)}`, 128, 128, (g) => {
-    g.fillStyle = "#fffaf0"
-    g.strokeStyle = "#c9884a"
-    g.lineWidth = 6
-    roundRect(g, 14, 30, 100, 70, 8)
+  tex(`mail:${Math.min(count, 9)}`, 160, 96, (g) => {
+    g.fillStyle = PALETTE.paper
+    g.strokeStyle = PALETTE.ink
+    g.lineWidth = 5
+    roundRect(g, 6, 8, 148, 80, 40)
     g.fill()
     g.stroke()
-    g.beginPath()
-    g.moveTo(16, 34)
-    g.lineTo(64, 74)
-    g.lineTo(112, 34)
+    // envelope glyph
+    g.lineWidth = 5
+    roundRect(g, 26, 28, 56, 40, 6)
     g.stroke()
-    g.fillStyle = "#ff4d4d"
     g.beginPath()
-    g.arc(104, 28, 22, 0, Math.PI * 2)
-    g.fill()
-    g.fillStyle = "#fff"
-    g.font = "800 28px system-ui, sans-serif"
+    g.moveTo(28, 32)
+    g.lineTo(54, 52)
+    g.lineTo(80, 32)
+    g.stroke()
+    g.fillStyle = PALETTE.ink
+    g.font = "800 40px system-ui, sans-serif"
     g.textAlign = "center"
     g.textBaseline = "middle"
-    g.fillText(count > 9 ? "9+" : String(count), 104, 30)
+    g.fillText(count > 9 ? "9+" : String(count), 116, 50)
+  })
+
+/** Soft radial contact shadow. */
+export const shadowTexture = () =>
+  tex("shadow", 64, 64, (g) => {
+    const r = g.createRadialGradient(32, 32, 2, 32, 32, 31)
+    r.addColorStop(0, "rgba(18,36,67,0.55)")
+    r.addColorStop(0.6, "rgba(18,36,67,0.25)")
+    r.addColorStop(1, "rgba(18,36,67,0)")
+    g.fillStyle = r
+    g.fillRect(0, 0, 64, 64)
   })
 
 export const gearTexture = () =>
   tex("gear", 128, 128, (g) => {
     g.translate(64, 64)
-    g.fillStyle = "#ffcf5c"
-    g.strokeStyle = "#a86a12"
+    g.fillStyle = PALETTE.fire
+    g.strokeStyle = PALETTE.fireDeep
     g.lineWidth = 5
     g.beginPath()
     const teeth = 8
@@ -123,7 +135,7 @@ export const gearTexture = () =>
     g.closePath()
     g.fill()
     g.stroke()
-    g.fillStyle = "#fff6d8"
+    g.fillStyle = PALETTE.paper
     g.beginPath()
     g.arc(0, 0, 16, 0, Math.PI * 2)
     g.fill()
@@ -132,8 +144,8 @@ export const gearTexture = () =>
 
 export const dropTexture = () =>
   tex("drop", 64, 64, (g) => {
-    g.fillStyle = "#6fc8ff"
-    g.strokeStyle = "#2c7fc2"
+    g.fillStyle = "#8fc3ee"
+    g.strokeStyle = "#3f78b5"
     g.lineWidth = 3
     g.beginPath()
     g.moveTo(32, 6)
@@ -160,7 +172,7 @@ const drawIcon = (g: CanvasRenderingContext2D, kind: string, cx: number, cy: num
   g.save()
   g.translate(cx, cy)
   if (kind === "wake") {
-    g.fillStyle = "#ff4d4d"
+    g.fillStyle = PALETTE.fire
     g.beginPath()
     g.arc(0, 0, 26, 0, Math.PI * 2)
     g.fill()
@@ -188,7 +200,7 @@ const drawIcon = (g: CanvasRenderingContext2D, kind: string, cx: number, cy: num
     roundRect(g, -22, -20, 44, 40, 4)
     g.fill()
     g.stroke()
-    g.fillStyle = "#e8504a"
+    g.fillStyle = PALETTE.fire
     g.fillRect(-4, -20, 8, 40)
     g.fillRect(-22, -4, 44, 8)
   }
@@ -225,7 +237,7 @@ export const bubbleTexture = (kind: string, text: string, cloud: boolean) =>
       g.lineTo(278, 124)
       g.fill()
     }
-    g.fillStyle = "#1e3a5f"
+    g.fillStyle = PALETTE.ink
     g.font = FONT
     g.textBaseline = "middle"
     const left = hasIcon ? 100 : 40
@@ -251,13 +263,13 @@ export const signTexture = (text: string) =>
     g.font = "700 26px ui-rounded, system-ui, sans-serif"
     const t = truncate(text, 18)
     const w = Math.min(248, g.measureText(t).width + 30)
-    g.fillStyle = "#c98f55"
-    g.strokeStyle = "#7a4a22"
+    g.fillStyle = PALETTE.wood
+    g.strokeStyle = PALETTE.woodDark
     g.lineWidth = 4
     roundRect(g, 128 - w / 2, 6, w, 38, 8)
     g.fill()
     g.stroke()
-    g.fillStyle = "#3b2410"
+    g.fillStyle = PALETTE.ink
     g.textAlign = "center"
     g.textBaseline = "middle"
     g.fillText(t, 128, 26)

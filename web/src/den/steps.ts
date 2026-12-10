@@ -1,6 +1,8 @@
 import * as FrameLoop from "@effect/ui-three/FrameLoop"
+import { ThreeRenderer } from "@effect/ui-three/ThreeRenderer"
 import { Effect, Schema } from "effect"
 import * as THREE from "three"
+import { PALETTE } from "./palette.ts"
 import type { DenBubble, DenHandoff, DenHuman, DenPet } from "./schema.ts"
 import {
   bubbleTexture,
@@ -20,9 +22,7 @@ import {
 const FLOOR_R = 4.7
 const BACK_Z = -3.3
 export const OBSTACLES: ReadonlyArray<readonly [number, number, number]> = [
-  [-4.0, -1.3, 0.85], // fish bowl
-  [3.7, 2.4, 0.95], // fire
-  [3.9, -2.6, 0.5] // lantern pillar
+  [3.7, 2.4, 0.95] // fire
 ]
 
 const constrain = (p: THREE.Vector3) => {
@@ -138,7 +138,7 @@ const BUBBLE_MS = 5000
 /** Everything a pet does over time: wander, sleep, bounce, jitter, and its floating sprites. */
 export const PetLife = FrameLoop.step(
   "PetLife",
-  { args: { pet: Schema.Any, bubbles: Schema.Any, leaving: Schema.Any } },
+  { args: { pet: Schema.Any, bubbles: Schema.Any, leaving: Schema.Any, showName: Schema.Any } },
   (node: THREE.Group, args) =>
     Effect.sync(() => {
       const first = args().pet as DenPet
@@ -167,8 +167,8 @@ export const PetLife = FrameLoop.step(
       const nameTag = makeSprite(nameTagTexture(first.name), 1.3, 0.325)
       nameTag.position.set(0, 1.45, 0)
       let nameKey = first.name
-      const mail = makeSprite(letterTexture(1), 0.44, 0.44)
-      mail.position.set(0.62, 1.25, 0.1)
+      const mail = makeSprite(letterTexture(1), 0.5, 0.3)
+      mail.position.set(0.62, 1.2, 0.1)
       let mailCount = 1
       const gear = makeSprite(gearTexture(), 0.42, 0.42)
       gear.position.set(-0.55, 1.35, 0)
@@ -332,7 +332,7 @@ export const PetLife = FrameLoop.step(
                   guestArrived = true
                   if (hostWorking() && first.visitor) {
                     bubbleAt = t
-                    bubble.material.map = bubbleTexture("chat", "\u{1F64F} " + truncate(first.visitor.taskTitle, 40), false)
+                    bubble.material.map = bubbleTexture("chat", "Asking: " + truncate(first.visitor.taskTitle, 22), false)
                   }
                 }
               }
@@ -425,7 +425,8 @@ export const PetLife = FrameLoop.step(
           nameKey = pet.name
           nameTag.material.map = nameTagTexture(pet.name)
         }
-        nameTag.position.y = status === "asleep" ? 0.95 : 1.45
+        nameTag.position.y = status === "asleep" ? 0.95 : 1.4
+        nameTag.visible = args().showName === true && !egg
         nameTag.position.x = 0
         sign.position.y = nameTag.position.y + 0.33
 
@@ -492,7 +493,7 @@ export const PetLife = FrameLoop.step(
         }
 
         // thought cloud: what the agent is working on
-        const act = pet.activity && pet.status !== "asleep" ? truncate(pet.activity, 44) : ""
+        const act = pet.activity && pet.status === "working" ? truncate(pet.activity, 28) : ""
         const key = act
         if (key !== cloudKey) {
           cloudKey = key
@@ -536,8 +537,8 @@ export const Handoffs = FrameLoop.step(
       return (frame) => {
         if (!sceneSet && node.parent instanceof THREE.Scene) {
           sceneSet = true
-          node.parent.background = new THREE.Color("#1d3a5c")
-          node.parent.fog = new THREE.Fog("#a9cde3", 18, 34)
+          node.parent.background = new THREE.Color(PALETTE.night)
+          node.parent.fog = new THREE.Fog(PALETTE.night, 26, 52)
         }
         for (const h of args().handoffs as ReadonlyArray<DenHandoff>) {
           if (seen.has(h.id)) continue
@@ -600,9 +601,9 @@ export const IceBlocks = FrameLoop.step(
       const colors = new Float32Array(pos.count * 3)
       const rings = 7
       const segs = 16
-      const base = new THREE.Color("#cfe9ff")
+      const base = new THREE.Color(PALETTE.ice)
       const c = new THREE.Color()
-      const warm = new THREE.Color("#ffc58a")
+      const warm = new THREE.Color("#ffe3c4")
       for (let i = 0; i < pos.count; i += 3) {
         const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3
         const cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3
@@ -612,8 +613,8 @@ export const IceBlocks = FrameLoop.step(
         let phi = Math.atan2(cz, -cx)
         if (phi < 0) phi += Math.PI * 2
         const seg = Math.floor(phi / ((Math.PI * 2) / segs))
-        const v = 0.86 + (hash(`${ring}:${seg}`) % 1000) / 1000 * 0.18 + ring * 0.012
-        c.copy(base).multiplyScalar(v).lerp(warm, Math.exp(-(((cx - 4.5) ** 2 + (cz - 3.5) ** 2 + (cy - 1.5) ** 2)) / 22) * 0.45)
+        const v = 0.9 + (hash(`${ring}:${seg}`) % 1000) / 1000 * 0.12
+        c.copy(base).multiplyScalar(v).lerp(warm, Math.exp(-(((cx - 4.5) ** 2 + (cz - 3.5) ** 2 + (cy - 1.5) ** 2)) / 22) * 0.35)
         for (let k = 0; k < 3; k++) {
           colors[(i + k) * 3] = c.r
           colors[(i + k) * 3 + 1] = c.g
@@ -639,7 +640,7 @@ export const Flicker = FrameLoop.step(
       const flames = node.getObjectByName("flames")
       return (frame) => {
         const t = frame.elapsed
-        const f = 0.85 + Math.sin(t * 13) * 0.07 + Math.sin(t * 7.3) * 0.08 + Math.sin(t * 29) * 0.03
+        const f = 0.92 + Math.sin(t * 5) * 0.04 + Math.sin(t * 8.3) * 0.03
         if (light) light.intensity = args().base * f
         if (flames) {
           flames.scale.set(1 + Math.sin(t * 9) * 0.06, f * 1.1, 1 + Math.cos(t * 8) * 0.06)
@@ -668,7 +669,7 @@ export const HumanLife = FrameLoop.step(
       let name = first.name
 
       const nameTag = makeSprite(nameTagTexture(first.name), 1.3, 0.325)
-      nameTag.position.set(0, 1.5, 0)
+      nameTag.position.set(0, 2.0, 0)
       node.add(nameTag)
       const flag = makeSprite(signTexture("visiting"), 0.9, 0.18)
       flag.position.set(0, 1.78, 0)
@@ -746,8 +747,55 @@ export const HumanLife = FrameLoop.step(
         const sw = walking ? Math.sin(tt) * 0.7 : Math.sin(t * 1.5 + phase) * 0.05
         if (flipL) flipL.rotation.z = 0.35 + sw
         if (flipR) flipR.rotation.z = -0.35 + sw
-        nameTag.position.y = 1.5 * scale
+        nameTag.position.y = 2.0 * scale
         flag.position.y = nameTag.position.y + 0.3
+      }
+    })
+)
+
+const ORBIT_LIMIT = (25 * Math.PI) / 180
+
+/** Drag to orbit the fixed camera by at most 25 degrees each way. It stays where you leave it. */
+export const Orbit = FrameLoop.step(
+  "Orbit",
+  { args: { dist: Schema.Number, height: Schema.Number, lookY: Schema.Number }, invalidate: "never" },
+  (node: THREE.Camera, args) =>
+    Effect.gen(function*() {
+      const { renderer } = yield* ThreeRenderer
+      const el = (renderer as unknown as { domElement?: HTMLElement }).domElement
+      let yaw = 0
+      let pitch = 0
+      let curYaw = 0
+      let curPitch = 0
+      let drag: { x: number; y: number; yaw: number; pitch: number } | null = null
+      const clamp = (v: number) => Math.max(-ORBIT_LIMIT, Math.min(ORBIT_LIMIT, v))
+      if (el) {
+        el.addEventListener("pointerdown", (e) => {
+          if (e.button === 0) drag = { x: e.clientX, y: e.clientY, yaw, pitch }
+        })
+        el.addEventListener("pointermove", (e) => {
+          if (!drag) return
+          yaw = clamp(drag.yaw - (e.clientX - drag.x) * 0.004)
+          pitch = clamp(drag.pitch + (e.clientY - drag.y) * 0.003)
+        })
+        const end = () => {
+          drag = null
+        }
+        el.addEventListener("pointerup", end)
+        el.addEventListener("pointercancel", end)
+      }
+      const look = new THREE.Vector3()
+      return (frame) => {
+        const { dist, height, lookY } = args()
+        curYaw += (yaw - curYaw) * Math.min(1, frame.delta * 10)
+        curPitch += (pitch - curPitch) * Math.min(1, frame.delta * 10)
+        const base = Math.atan2(height - lookY, dist)
+        const r = Math.hypot(dist, height - lookY)
+        const p = base + curPitch
+        look.set(0, lookY, 0)
+        node.position.set(Math.sin(curYaw) * Math.cos(p) * r, lookY + Math.sin(p) * r, Math.cos(curYaw) * Math.cos(p) * r)
+        node.lookAt(look)
+        if (Math.abs(yaw - curYaw) + Math.abs(pitch - curPitch) > 0.0005) frame.invalidate()
       }
     })
 )
