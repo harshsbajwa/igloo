@@ -164,6 +164,8 @@ export const PetLife = FrameLoop.step(
       let target: THREE.Vector3 | null = null
       let wait = rand01(id, 5) * 2
       let lastStatus = first.status
+      const wallSpot = new THREE.Vector3(Math.cos(rand01(id, 11) * 6.283) * 4.3, 0, Math.sin(rand01(id, 11) * 6.283) * 4.3)
+      constrain(wallSpot)
 
       // floating sprites
       const nameTag = makeSprite(nameTagTexture(first.name), 1.3, 0.325)
@@ -313,6 +315,7 @@ export const PetLife = FrameLoop.step(
         let walking = false
         let waveRz = 0
         const px0 = node.position.x
+        let lookCam = false
         node.userData.status = status
         node.userData.guest = isGuest
         node.userData.arrived = guestArrived && !wasLeaving
@@ -356,16 +359,27 @@ export const PetLife = FrameLoop.step(
           } else {
             heading = lerpAngle(heading, status === "working" ? 0 : Math.atan2(-node.position.x, 0.2 - node.position.z), Math.min(1, dt * 3))
           }
+        } else if (status === "idle" && !egg && args().showName === true) {
+          // someone is looking at (or clicked) this pet: stop and look at the camera
+          lookCam = true
+          target = null
+          wait = 2
         } else if (status === "idle" && !egg) {
           if (wait > 0) {
             wait -= dt
             const g = findGuest() ?? (Math.sin(t * 0.3 + phase) > 0 ? findHuman() : null)
-            if (g && Math.hypot(g.x - node.position.x, g.z - node.position.z) < 4.5) {
-              heading = lerpAngle(heading, Math.atan2(g.x - node.position.x, g.z - node.position.z), Math.min(1, dt * 3))
+            if (g && Math.hypot(g.x - node.position.x, g.z - node.position.z) < 4.5 && Math.abs(g.x - node.position.x) > 0.3) {
+              faceDir = g.x > node.position.x ? 1 : -1
             }
           } else if (!target) {
             const g = findGuest()
-            if (g && Math.random() < 0.35) target = new THREE.Vector3(g.x + (Math.random() - 0.5) * 1.8, 0, g.z - 0.9 + (Math.random() - 0.5) * 0.8)
+            const roll = Math.random()
+            if (g && roll < 0.3) target = new THREE.Vector3(g.x + (Math.random() - 0.5) * 1.8, 0, g.z - 0.9 + (Math.random() - 0.5) * 0.8)
+            else if (roll < 0.5) target = new THREE.Vector3((Math.random() - 0.5) * 5, 0, -3.1) // look at the memory shelf
+            else if (roll < 0.65) {
+              const a = Math.random() * Math.PI * 2 // sit by the fire
+              target = new THREE.Vector3(3.7 + Math.cos(a) * 1.7, 0, 2.4 + Math.sin(a) * 1.7)
+            }
             if (target) constrain(target)
             for (let i = 0; i < 6 && !target; i++) {
               const a = Math.random() * Math.PI * 2
@@ -382,13 +396,22 @@ export const PetLife = FrameLoop.step(
             const d = Math.hypot(dx, dz)
             if (d < 0.12) {
               target = null
-              wait = 1.5 + Math.random() * 4
+              wait = 4 + Math.random() * 5
             } else {
               walking = true
-              node.position.x += (dx / d) * 0.6 * dt
-              node.position.z += (dz / d) * 0.6 * dt
-              heading = lerpAngle(heading, Math.atan2(dx, dz), Math.min(1, dt * 5))
+              node.position.x += (dx / d) * 0.95 * dt
+              node.position.z += (dz / d) * 0.95 * dt
             }
+          }
+        } else if (status === "asleep" && !egg) {
+          // curl up near the wall
+          const dx = wallSpot.x - node.position.x
+          const dz = wallSpot.z - node.position.z
+          const d = Math.hypot(dx, dz)
+          if (d > 0.15) {
+            walking = true
+            node.position.x += (dx / d) * 0.9 * dt
+            node.position.z += (dz / d) * 0.9 * dt
           }
         } else {
           heading = lerpAngle(heading, 0, Math.min(1, dt * 3))
@@ -413,7 +436,7 @@ export const PetLife = FrameLoop.step(
 
         // --- body animation
         const tt = t + phase
-        const pose = petPose(status, tt, walking)
+        const pose = petPose(walking && status === "asleep" ? "idle" : status, tt, walking)
         let { y, sx, sy } = pose
         const { jx, jz } = pose
         const rz = pose.rz + waveRz
@@ -429,6 +452,7 @@ export const PetLife = FrameLoop.step(
         }
         const mdx = node.position.x - px0
         if (Math.abs(mdx) > 1e-4) faceDir = mdx > 0 ? 1 : -1
+        if (lookCam) faceDir = 1
         setLook(pet)
         body.position.set(jx, y, jz)
         body.scale.set(sx, sy, sx)
