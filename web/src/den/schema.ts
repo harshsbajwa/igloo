@@ -15,7 +15,8 @@ export const DenPet = Schema.Struct({
   status: Status,
   activity: Schema.NullOr(Schema.String),
   appearance: Appearance,
-  unread: Schema.Number
+  unread: Schema.Number,
+  visitor: Schema.optional(Schema.Struct({ fromIgloo: Schema.String, taskTitle: Schema.String }))
 })
 export type DenPet = typeof DenPet.Type
 
