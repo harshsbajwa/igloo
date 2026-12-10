@@ -4,3 +4,7 @@ node_modules/
 .env.local
 result
 .claude/worktrees/
+.devenv/
+.devenv.flake.nix
+devenv.lock
+.pre-commit-config.yaml
