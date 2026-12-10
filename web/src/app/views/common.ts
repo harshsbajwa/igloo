@@ -81,28 +81,34 @@ export const CopyBox = (h: H, text: string) =>
 export const TopBar = (h: H, m: AppModel) => {
   const orgs = m.orgs as Rows
   const org = orgs.find((o) => o.id === m.orgId)
+  const initial = String(m.auth.name ?? m.auth.email ?? "?").slice(0, 1).toUpperCase()
   return h.header.class("topbar").children(
     h.a.class("brand").attr("href", "/").children(h.span.class("brand-mark"), h.span("igloo")),
     h.div.class("switcher").children(
-      h.button.class("btn btn-soft").attr("aria-expanded", m.menuOpen ? "true" : "false").on("click", AppMessage.ToggledMenu())
-        .children(org ? org.name : "Pick an igloo"),
+      h.button.class("btn btn-text btn-on-dark").attr("aria-expanded", m.menuOpen ? "true" : "false").on("click", AppMessage.ToggledMenu())
+        .children(org ? org.name : "Pick an igloo", " \u25BE"),
       m.menuOpen && h.div.class("menu").children(
         orgs.map((o) =>
           h.button.key(o.id).class("menu-item", o.id === m.orgId && "menu-on")
             .on("click", AppMessage.ClickedSwitchOrg({ id: o.id })).children(o.name)),
         h.form.class("menu-new").on("submit", AppMessage.SubmittedNewIgloo()).children(
-          h.input.attr("placeholder", "New igloo name").attr("aria-label", "New igloo name")
+          h.input.attr("placeholder", "New igloo").attr("aria-label", "New igloo name")
             .value(field(m, "newIgloo")).on("input", ({ value }) => AppMessage.UpdatedField({ name: "newIgloo", value })),
-          h.button.class("btn btn-small").attr("type", "submit").children("Create")
+          h.button.class("btn btn-primary").attr("type", "submit").children("Create")
         )
       )
     ),
     h.div.class("here").attr("aria-label", "Who's here").children((m.humans as Rows).map((u) =>
       h.span.key(u.id).class("here-dot", u.isMe && "here-me").attr("title", `${u.name}${u.isMe ? " (you)" : ""}`)
         .attr("style", `--hue:${u.hue}`).children(String(u.name).slice(0, 1).toUpperCase()))),
-    h.nav.class("topnav").children(
-      h.a.class("btn btn-soft").attr("href", "/settings").children("Settings"),
-      h.button.class("btn btn-soft").on("click", AppMessage.ClickedSignOut()).children(m.auth.email ?? "Sign out")
+    h.div.class("topnav user").children(
+      h.button.class("avatar").attr("aria-label", "Account").attr("title", m.auth.email ?? "Account")
+        .on("click", AppMessage.ToggledUserMenu()).children(initial),
+      m.userMenuOpen && h.div.class("menu menu-right").children(
+        h.span.class("menu-note").children(m.auth.email ?? ""),
+        h.a.class("menu-item").attr("href", "/settings").children("Settings"),
+        h.button.class("menu-item").on("click", AppMessage.ClickedSignOut()).children("Sign out")
+      )
     )
   )
 }

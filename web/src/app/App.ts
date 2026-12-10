@@ -1,6 +1,6 @@
 import { Command, Head, Router, Subscription, type View } from "@effect/ui"
 import { Html, HtmlHead } from "@effect/ui/html"
-import { Schema, Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { genomeFromId } from "../data/api.ts"
 import { authStream, changesStream } from "../data/realtime.ts"
 import type { Agent } from "../data/types.ts"
@@ -40,7 +40,7 @@ const initialModel = (route: typeof AppRoute.Type): AppModel => ({
   neighbors: [], knownOrgs: [], visitors: [], visit: { orgId: null, agents: [], visitors: [] },
   selected: null, fields: {},
   appearance: { hue: 200, hat: "none", eyes: "round", accessory: "none" },
-  customizing: false, confirmRemove: false, menuOpen: false, scopeFilter: "all",
+  customizing: false, confirmRemove: false, menuOpen: false, userMenuOpen: false, scopeFilter: "all",
   hatch: { authId: null, details: null, status: "idle", error: null },
   notice: null, error: null, magicSent: false, inviteLink: null, busy: false, now: 0
 })
@@ -146,6 +146,8 @@ export const App = Html.component({
             const d = data as any
             return d.orgId === m.visit.orgId ? $.evolve({ visit: { orgId: d.orgId, agents: d.agents, visitors: d.visitors } }) : $.model
           }
+          case "renameOrg":
+            return $.evolve({ notice: "Saved", busy: false, orgs: (m.orgs as Rows).map((o) => (o.id === args?.id ? { ...o, name: args.name } : o)), fields: { ...m.fields, orgName: args.name } })
           case "befriend":
             return done({ notice: "Neighbor request sent", fields: { ...m.fields, slug: "" } })
           case "acceptNeighbor":
@@ -200,7 +202,7 @@ export const App = Html.component({
         const email = field(m, "email").trim()
         return email ? $.evolve({ busy: true, error: null }).run(Call.make({ op: "signInOtp", args: { email } })) : $.model
       },
-      ClickedSignOut: () => $.evolve({ menuOpen: false }).run(Call.make({ op: "signOut", args: null })),
+      ClickedSignOut: () => $.evolve({ menuOpen: false, userMenuOpen: false }).run(Call.make({ op: "signOut", args: null })),
       PickedPet: ({ id }) => {
         const pet = (m.agents as Rows).find((a) => a.id === id)
         return $.evolve({
@@ -210,7 +212,12 @@ export const App = Html.component({
       },
       PickedMemory: () => $.model,
       ClickedClosePanel: () => $.evolve({ selected: null }),
-      ToggledMenu: () => $.evolve({ menuOpen: !m.menuOpen }),
+      ToggledMenu: () => $.evolve({ menuOpen: !m.menuOpen, userMenuOpen: false }),
+      ToggledUserMenu: () => $.evolve({ userMenuOpen: !m.userMenuOpen, menuOpen: false }),
+      SubmittedRename: () => {
+        const name = field(m, "orgName").trim()
+        return m.orgId && name ? $.run(Call.make({ op: "renameOrg", args: { id: m.orgId, name } })) : $.model
+      },
       ClickedSwitchOrg: ({ id }) => {
         localStorage.setItem(ORG_KEY, id)
         return $.evolve({ orgId: id, menuOpen: false, selected: null, agents: [], memories: [], messages: [], tasks: [], members: [], invites: [] })
@@ -301,6 +308,9 @@ export const App = Html.component({
     Subscription.make("auth", authStream.pipe(Stream.map((s) => AppMessage.ChangedAuth(s)))),
     Subscription.make("tick", Stream.tick("5 seconds").pipe(Stream.map(() => AppMessage.Ticked({ now: Date.now() })))),
     ...presenceSubs(model),
+    (model.notice !== null || model.error !== null) &&
+      Subscription.make("toast", `${model.notice ?? ""}|${model.error ?? ""}`, () =>
+        Stream.fromEffect(Effect.sleep(model.notice !== null ? "2500 millis" : "5 seconds").pipe(Effect.as(AppMessage.DismissedNotice())))),
     model.orgId !== null && model.auth.userId !== null && model.route._tag !== "Consent" &&
       Subscription.make("changes", model.orgId, (org) => changesStream(org).pipe(Stream.map((c) => AppMessage.Changed(c))))
   ],

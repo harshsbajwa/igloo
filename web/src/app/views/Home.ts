@@ -71,8 +71,8 @@ const petPanel = (h: H, m: AppModel) => {
     ),
     pet.activity && h.p.class("activity").children(pet.activity),
     h.div.class("actions").children(
-      h.button.class("btn btn-primary").on("click", AppMessage.ClickedWake()).children(pet.status === "asleep" ? "Wake up" : "Nudge"),
-      h.button.class("btn btn-soft").on("click", AppMessage.ClickedCustomize()).children("Customize")
+      h.button.class(pet.status === "asleep" ? "btn btn-primary" : "btn btn-secondary").on("click", AppMessage.ClickedWake()).children(pet.status === "asleep" ? "Wake up" : "Nudge"),
+      h.button.class("btn btn-text").on("click", AppMessage.ClickedCustomize()).children("Customize")
     ),
     h.form.class("send").on("submit", AppMessage.SubmittedSend()).children(
       h.input.attr("placeholder", `Message ${pet.name}…`).attr("aria-label", "Message").value(field(m, "msg"))
