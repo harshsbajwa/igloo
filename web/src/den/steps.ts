@@ -49,6 +49,85 @@ const lerpAngle = (a: number, b: number, t: number) => {
   return a + d * t
 }
 
+
+export interface Pose { y: number; sx: number; sy: number; rz: number; jx: number; jz: number }
+
+/** Status -> body animation. `t` is seconds (with the pet's phase); `walking` only matters for idle. */
+export const petPose = (status: DenPet["status"], t: number, walking = false, noise: () => number = Math.random): Pose => {
+  const p: Pose = { y: 0, sx: 1, sy: 1, rz: 0, jx: 0, jz: 0 }
+  switch (status) {
+    case "asleep": {
+      const b = Math.sin(t * 1.1)
+      p.sx = 1.12 + b * 0.025
+      p.sy = 0.72 - b * 0.04
+      p.rz = 0.22
+      break
+    }
+    case "working": {
+      const s = Math.sin(t * 9)
+      p.y = Math.abs(s) * 0.3
+      p.sy = 1 + (s > 0 ? 0.05 : -0.1) * Math.abs(s)
+      p.sx = 1 / Math.sqrt(p.sy)
+      break
+    }
+    case "blocked":
+      p.jx = (noise() - 0.5) * 0.07
+      p.jz = (noise() - 0.5) * 0.07
+      p.y = noise() * 0.02
+      p.sy = 0.94
+      p.sx = 1.04
+      break
+    default: {
+      const b = Math.sin(t * 2.2)
+      p.sy = 1 + b * 0.03
+      p.sx = 1 - b * 0.02
+      if (walking) {
+        p.y = Math.abs(Math.sin(t * 7)) * 0.08
+        p.rz = Math.sin(t * 7) * 0.1
+      }
+    }
+  }
+  return p
+}
+
+// ---- spawn slots and hatching
+const GOLDEN = 2.39996323
+let spawnCounter = 0
+const knownIds = new Set<string>()
+let firstSetupAt = -1
+/** Pets that mount within this window of the first pet count as "present on first load". */
+const INITIAL_WINDOW_MS = 2500
+const HATCH_WOBBLE = 1.5
+const HATCH_POP = 0.75
+
+const easeOutBack = (x: number) => {
+  const c1 = 1.70158
+  const c3 = c1 + 1
+  return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2)
+}
+
+const makeEgg = (hue: number) => {
+  const g = new THREE.IcosahedronGeometry(0.5, 1).toNonIndexed()
+  const pos = g.attributes.position as THREE.BufferAttribute
+  const cols = new Float32Array(pos.count * 3)
+  const base = new THREE.Color("#fff3df")
+  const speck = new THREE.Color().setHSL(hue / 360, 0.65, 0.55)
+  for (let i = 0; i < pos.count; i += 3) {
+    const c = rand01(`egg${hue}`, i) < 0.28 ? speck : base
+    for (let k = 0; k < 3; k++) {
+      cols[(i + k) * 3] = c.r
+      cols[(i + k) * 3 + 1] = c.g
+      cols[(i + k) * 3 + 2] = c.b
+    }
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(cols, 3))
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6 }))
+  m.scale.set(0.9, 1.2, 0.9)
+  m.position.y = 0.6
+  m.raycast = () => {}
+  return m
+}
+
 const BUBBLE_MS = 5000
 
 /** Everything a pet does over time: wander, sleep, bounce, jitter, and its floating sprites. */
@@ -61,8 +140,13 @@ export const PetLife = FrameLoop.step(
       const id = first.id
       const phase = rand01(id, 1) * 10
       const body = node.getObjectByName("body") as THREE.Object3D
-      const spawn = rand01(id, 2) * Math.PI * 2
-      const spawnR = 1.4 + rand01(id, 3) * 2.4
+      const now = performance.now()
+      if (firstSetupAt < 0) firstSetupAt = now
+      const hatching = !knownIds.has(id) && now - firstSetupAt > INITIAL_WINDOW_MS
+      knownIds.add(id)
+      const slot = spawnCounter++
+      const spawn = slot * GOLDEN + rand01(id, 2) * 0.4
+      const spawnR = Math.min(3.9, 1.2 + 0.85 * Math.sqrt(slot + 1))
       node.position.set(Math.cos(spawn) * spawnR, 0, Math.sin(spawn) * spawnR)
       constrain(node.position)
       let heading = rand01(id, 4) * Math.PI * 2 - Math.PI
@@ -93,11 +177,76 @@ export const PetLife = FrameLoop.step(
 
       const others: Array<THREE.Object3D> = []
 
+      // hatching: egg -> wobble -> crack -> pop
+      let hatchStart = -1
+      let egg: THREE.Mesh | null = null
+      const shards: Array<{ m: THREE.Mesh; v: THREE.Vector3; spin: THREE.Vector3 }> = []
+      if (hatching) {
+        egg = makeEgg(first.appearance.hue ?? hash(id) % 360)
+        node.add(egg)
+        body.visible = false
+        nameTag.visible = false
+      }
+
       return (frame) => {
         const dt = Math.min(frame.delta, 0.05)
         const t = frame.elapsed
         const pet = args().pet as DenPet
         const status = pet.status
+        let popK = 1
+        if (egg || shards.length) {
+          if (hatchStart < 0) hatchStart = t
+          const h = t - hatchStart
+          if (egg) {
+            const w = Math.min(1, h / HATCH_WOBBLE)
+            egg.rotation.z = Math.sin(h * (10 + w * 14)) * (0.05 + w * 0.28)
+            egg.rotation.x = Math.sin(h * 13) * w * 0.08
+            egg.position.y = 0.6 + Math.abs(Math.sin(h * 14)) * w * 0.05
+            if (h >= HATCH_WOBBLE) {
+              node.remove(egg)
+              egg.geometry.dispose()
+              ;(egg.material as THREE.Material).dispose()
+              egg = null
+              const shardGeo = new THREE.TetrahedronGeometry(0.13, 0)
+              for (let i = 0; i < 9; i++) {
+                const m = new THREE.Mesh(shardGeo, new THREE.MeshStandardMaterial({ color: "#fff3df", flatShading: true, transparent: true }))
+                const a = (i / 9) * Math.PI * 2 + Math.random() * 0.5
+                m.position.set(0, 0.6, 0)
+                m.raycast = () => {}
+                node.add(m)
+                shards.push({ m, v: new THREE.Vector3(Math.cos(a) * 1.8, 2.6 + Math.random() * 1.6, Math.sin(a) * 1.8), spin: new THREE.Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12) })
+              }
+              body.visible = true
+              nameTag.visible = true
+            }
+          }
+          if (!egg) {
+            const u = h - HATCH_WOBBLE
+            for (let i = shards.length - 1; i >= 0; i--) {
+              const sh = shards[i]!
+              sh.v.y -= 9 * dt
+              sh.m.position.addScaledVector(sh.v, dt)
+              sh.m.rotation.x += sh.spin.x * dt
+              sh.m.rotation.y += sh.spin.y * dt
+              if (sh.m.position.y < 0.06) {
+                sh.m.position.y = 0.06
+                sh.v.set(0, 0, 0)
+                sh.spin.set(0, 0, 0)
+              }
+              ;(sh.m.material as THREE.MeshStandardMaterial).opacity = Math.max(0, Math.min(1, (1.6 - u) * 2))
+              if (u > 1.6) {
+                node.remove(sh.m)
+                ;(sh.m.material as THREE.Material).dispose()
+                shards.splice(i, 1)
+              }
+            }
+            popK = Math.min(1, Math.max(0, u / HATCH_POP))
+          }
+        }
+        if (egg) {
+          for (const sp of [mail, gear, drop, bubble, cloud, ...zs]) sp.visible = false
+          return
+        }
         if (status !== lastStatus) {
           lastStatus = status
           target = null
@@ -106,7 +255,7 @@ export const PetLife = FrameLoop.step(
 
         // --- movement
         let walking = false
-        if (status === "idle") {
+        if (status === "idle" && !egg) {
           if (wait > 0) wait -= dt
           else if (!target) {
             for (let i = 0; i < 6 && !target; i++) {
@@ -155,36 +304,18 @@ export const PetLife = FrameLoop.step(
 
         // --- body animation
         const tt = t + phase
-        let y = 0
-        let sx = 1
-        let sy = 1
-        let rz = 0
-        let jx = 0
-        let jz = 0
-        if (status === "asleep") {
-          const b = Math.sin(tt * 1.1)
-          sx = 1.12 + b * 0.025
-          sy = 0.72 - b * 0.04
-          rz = 0.22
-        } else if (status === "working") {
-          const s = Math.sin(tt * 9)
-          y = Math.abs(s) * 0.3
-          sy = 1 + (s > 0 ? 0.05 : -0.1) * Math.abs(s)
-          sx = 1 / Math.sqrt(sy)
-        } else if (status === "blocked") {
-          jx = (Math.random() - 0.5) * 0.07
-          jz = (Math.random() - 0.5) * 0.07
-          y = Math.random() * 0.02
-          sy = 0.94
-          sx = 1.04
-        } else {
-          const b = Math.sin(tt * 2.2)
-          sy = 1 + b * 0.03
-          sx = 1 - b * 0.02
-          if (walking) {
-            y = Math.abs(Math.sin(tt * 7)) * 0.08
-            rz = Math.sin(tt * 7) * 0.1
-          }
+        const pose = petPose(status, tt, walking)
+        let { y, sx, sy } = pose
+        const { rz, jx, jz } = pose
+        // happy hop after receiving a parcel
+        const hopAt = (node.userData.hopAt as number | undefined) ?? -1e9
+        const hu = (t - hopAt) / 0.8
+        if (hu >= 0 && hu < 1) y += Math.abs(Math.sin(hu * Math.PI * 2)) * 0.4 * (1 - hu * 0.4)
+        if (popK < 1) {
+          const sz = Math.max(0.001, easeOutBack(popK))
+          const wob = 1 + 0.3 * Math.sin(popK * Math.PI * 3) * (1 - popK)
+          sy *= sz * wob
+          sx *= sz / Math.sqrt(wob)
         }
         body.position.set(jx, y, jz)
         body.scale.set(sx, sy, sx)
@@ -283,7 +414,7 @@ export const Handoffs = FrameLoop.step(
   (node: THREE.Object3D, args) =>
     Effect.sync(() => {
       const seen = new Set<string>((args().handoffs as ReadonlyArray<DenHandoff>).map((h) => h.id))
-      type Flight = { obj: THREE.Group; from: string; to: string; t0: number }
+      type Flight = { obj: THREE.Group; from: string; to: string; t0: number; landed?: boolean }
       const flights: Array<Flight> = []
       const boxGeo = new THREE.BoxGeometry(0.3, 0.24, 0.3)
       const ribGeo = new THREE.BoxGeometry(0.06, 0.26, 0.32)
@@ -321,21 +452,38 @@ export const Handoffs = FrameLoop.step(
         for (let i = flights.length - 1; i >= 0; i--) {
           const f = flights[i]!
           const u = (frame.elapsed - f.t0) / DUR
-          if (u >= 1 || !posOf(f.from, a) || !posOf(f.to, b)) {
+          if (u < 1) {
+            if (!posOf(f.from, a) || !posOf(f.to, b)) {
+              node.remove(f.obj)
+              flights.splice(i, 1)
+              continue
+            }
+            const e = u * u * (3 - 2 * u)
+            f.obj.visible = true
+            f.obj.position.set(
+              a.x + (b.x + 0.5 - a.x) * e,
+              0.9 + Math.sin(Math.PI * e) * 1.6 - 0.75 * e,
+              a.z + (b.z + 0.5 - a.z) * e
+            )
+            f.obj.rotation.y = u * 8
+            f.obj.scale.setScalar(Math.max(0.01, Math.min(1, u * 6)))
+            continue
+          }
+          // landing: small decaying bounce, then it fades away; the receiver hops
+          const lu = (u - 1) * DUR / 0.9
+          if (!f.landed) {
+            f.landed = true
+            const target = node.getObjectByName(`pet-${f.to}`)
+            if (target) target.userData.hopAt = frame.elapsed
+          }
+          if (lu >= 1) {
             node.remove(f.obj)
             flights.splice(i, 1)
             continue
           }
-          const e = u * u * (3 - 2 * u)
-          f.obj.visible = true
-          f.obj.position.set(
-            a.x + (b.x - a.x) * e,
-            0.9 + Math.sin(Math.PI * e) * 1.6,
-            a.z + (b.z - a.z) * e
-          )
-          f.obj.rotation.y = u * 8
-          const s = Math.min(1, u * 6) * Math.min(1, (1 - u) * 6 + 0.3)
-          f.obj.scale.setScalar(Math.max(0.01, s))
+          f.obj.position.y = 0.15 + Math.abs(Math.sin(lu * Math.PI * 3)) * 0.35 * (1 - lu)
+          f.obj.rotation.y += 0.02
+          f.obj.scale.setScalar(lu > 0.75 ? Math.max(0.01, (1 - lu) * 4) : 1)
         }
       }
     })
@@ -352,8 +500,9 @@ export const IceBlocks = FrameLoop.step(
       const colors = new Float32Array(pos.count * 3)
       const rings = 7
       const segs = 16
-      const base = new THREE.Color("#bfe6f7")
+      const base = new THREE.Color("#cfe9ff")
       const c = new THREE.Color()
+      const warm = new THREE.Color("#ffc58a")
       for (let i = 0; i < pos.count; i += 3) {
         const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3
         const cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3
@@ -364,7 +513,7 @@ export const IceBlocks = FrameLoop.step(
         if (phi < 0) phi += Math.PI * 2
         const seg = Math.floor(phi / ((Math.PI * 2) / segs))
         const v = 0.86 + (hash(`${ring}:${seg}`) % 1000) / 1000 * 0.18 + ring * 0.012
-        c.copy(base).multiplyScalar(v)
+        c.copy(base).multiplyScalar(v).lerp(warm, Math.exp(-(((cx - 4.5) ** 2 + (cz - 3.5) ** 2 + (cy - 1.5) ** 2)) / 22) * 0.45)
         for (let k = 0; k < 3; k++) {
           colors[(i + k) * 3] = c.r
           colors[(i + k) * 3 + 1] = c.g

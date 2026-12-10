@@ -11,7 +11,7 @@ export * from "./schema.ts"
 const SHELF_Y = 1.1
 const SHELF_TOP = SHELF_Y + 0.09
 const MAX_MEMORIES = 40
-const ICE = "#d9f0fb"
+const ICE = "#dff1ff"
 
 const petHue = (pet: DenPet) => pet.appearance.hue ?? hash(pet.id) % 360
 
@@ -212,14 +212,14 @@ export const Den = Three.component({
       .onMount(Handoffs({ handoffs }))
       .children(
         // ---- lighting
-        h.hemisphereLight.set({ color: "#dff3ff", groundColor: "#8aa9c4", intensity: 0.55 }),
+        h.hemisphereLight.set({ color: "#cfe6ff", groundColor: "#e0a47c", intensity: 0.75 }),
         h.directionalLight.set({ position: [3, 9, 7], intensity: 0.8, color: "#fff4e6" }),
         h.perspectiveCamera.set({ position: [0, 10.2, 14.2], rotation: [-0.6, 0, 0], fov: 40, near: 0.5, far: 60 }).makeDefault(),
 
         // ---- dome (inside faces; the near wall is culled so we see in)
         h.mesh.onMount(IceBlocks({})).children(
           h.sphereGeometry.args(6.6, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2),
-          h.meshStandardMaterial.set({ color: "#ffffff", flatShading: true, side: THREE.BackSide, roughness: 0.35, emissive: "#6fa8c8", emissiveIntensity: 0.12 })
+          h.meshStandardMaterial.set({ color: "#ffffff", flatShading: true, side: THREE.BackSide, roughness: 0.35, emissive: "#7db8f2", emissiveIntensity: 0.22 })
         ),
         // ---- floor
         h.mesh.set({ rotation: [-Math.PI / 2, 0, 0] }).children(
@@ -231,6 +231,11 @@ export const Den = Three.component({
           h.meshBasicMaterial.set({ color: "#ffffff", transparent: true, opacity: 0.25, depthWrite: false })
         ),
 
+        // ---- warm firelight spill
+        h.mesh.set({ position: [3.3, 0.02, 2.0], rotation: [-Math.PI / 2, 0, 0] }).children(
+          h.circleGeometry.args(2.7, 24),
+          h.meshBasicMaterial.set({ color: "#ff9a4a", transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending })
+        ),
         // ---- rug
         h.group.set({ position: [0, 0.015, 0.2], rotation: [-Math.PI / 2, 0, 0] }).children(
           h.mesh.children(h.circleGeometry.args(2.5, 22), flat("#c8584f")),
