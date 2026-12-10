@@ -301,7 +301,13 @@ export const Handoffs = FrameLoop.step(
       const a = new THREE.Vector3()
       const b = new THREE.Vector3()
 
+      let sceneSet = false
       return (frame) => {
+        if (!sceneSet && node.parent instanceof THREE.Scene) {
+          sceneSet = true
+          node.parent.background = new THREE.Color("#1d3a5c")
+          node.parent.fog = new THREE.Fog("#a9cde3", 18, 34)
+        }
         for (const h of args().handoffs as ReadonlyArray<DenHandoff>) {
           if (seen.has(h.id)) continue
           seen.add(h.id)

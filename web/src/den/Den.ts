@@ -177,7 +177,7 @@ export const Den = Three.component({
     const shown = memories.slice(0, MAX_MEMORIES)
     const snowballs = shown.map((m, i) => {
       const w = Math.max(0, Math.min(1, m.warmth))
-      const r = 0.07 + 0.12 * Math.sqrt(w)
+      const r = 0.09 + 0.13 * Math.sqrt(w)
       const col = Math.floor(i / 2)
       const row = i % 2
       const x = -3.23 + col * 0.34 + row * 0.1
@@ -212,14 +212,14 @@ export const Den = Three.component({
       .onMount(Handoffs({ handoffs }))
       .children(
         // ---- lighting
-        h.hemisphereLight.set({ color: "#dff3ff", groundColor: "#8aa9c4", intensity: 1.1 }),
-        h.directionalLight.set({ position: [3, 9, 7], intensity: 1.2, color: "#fff4e6" }),
-        h.perspectiveCamera.set({ position: [0, 8.2, 11.2], rotation: [-0.58, 0, 0], fov: 38, near: 0.5, far: 60 }).makeDefault(),
+        h.hemisphereLight.set({ color: "#dff3ff", groundColor: "#8aa9c4", intensity: 0.55 }),
+        h.directionalLight.set({ position: [3, 9, 7], intensity: 0.8, color: "#fff4e6" }),
+        h.perspectiveCamera.set({ position: [0, 10.2, 14.2], rotation: [-0.6, 0, 0], fov: 40, near: 0.5, far: 60 }).makeDefault(),
 
         // ---- dome (inside faces; the near wall is culled so we see in)
         h.mesh.onMount(IceBlocks({})).children(
           h.sphereGeometry.args(6.6, 16, 7, 0, Math.PI * 2, 0, Math.PI / 2),
-          h.meshStandardMaterial.set({ color: "#ffffff", flatShading: true, side: THREE.BackSide, roughness: 0.35, emissive: "#6fa8c8", emissiveIntensity: 0.25 })
+          h.meshStandardMaterial.set({ color: "#ffffff", flatShading: true, side: THREE.BackSide, roughness: 0.35, emissive: "#6fa8c8", emissiveIntensity: 0.12 })
         ),
         // ---- floor
         h.mesh.set({ rotation: [-Math.PI / 2, 0, 0] }).children(
