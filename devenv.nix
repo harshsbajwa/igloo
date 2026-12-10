@@ -8,7 +8,6 @@ in
     supabase-cli
     cf # Cloudflare CLI, pinned
     pkgs.deno # edge functions tooling
-    pkgs.postgresql_17 # psql
     pkgs.jq
     pkgs.secretspec
   ];
