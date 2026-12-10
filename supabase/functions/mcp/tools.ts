@@ -690,13 +690,23 @@ export function registerTools(
   tool(
     "set_webhook",
     "Set the HTTP endpoint for wake and other direct messages.",
-    z.object({ url: z.url({ protocol: /^https?$/ }) }),
-    async ({ url }, agent) =>
-      checked(
-        await db.from("agents").update({ webhook_url: url, always_on: true })
-          .eq("id", agent.id).eq("org_id", agent.org_id).select("id,always_on")
-          .single(),
-      ),
+    z.object({ url: z.url({ protocol: /^https$/ }) }),
+    async ({ url }, agent) => {
+      const updated = await db.from("agents").update({ webhook_url: url, always_on: true })
+        .eq("id", agent.id).eq("org_id", agent.org_id).select("id,always_on").single();
+      if (updated.error?.code === "23514") {
+        throw new ToolError("Webhook must be a public https URL (no localhost or private addresses).");
+      }
+      checked(updated);
+      const secret = checked(
+        await db.from("agent_secrets").select("webhook_secret").eq("agent_id", agent.id).single(),
+      );
+      return {
+        ...updated.data,
+        signing_secret: secret.webhook_secret,
+        verify: "Each POST carries x-igloo-signature = hex(HMAC-SHA256(signing_secret, raw body)). Reject requests where it does not match.",
+      };
+    },
   );
 
   mcp.resource("igloo://roster", {
