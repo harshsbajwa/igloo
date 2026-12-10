@@ -2,8 +2,8 @@ import * as Three from "@effect/ui-three/Three"
 import * as ThreeCanvas from "@effect/ui-three/ThreeCanvas"
 import * as THREE from "three"
 import { DenEvents, DenMessage, DenModel, DenProps } from "./schema.ts"
-import type { DenPet } from "./schema.ts"
-import { DOOR, Flicker, Handoffs, IceBlocks, PetLife } from "./steps.ts"
+import type { DenHuman, DenPet } from "./schema.ts"
+import { DOOR, Flicker, Handoffs, HumanLife, IceBlocks, PetLife } from "./steps.ts"
 import { hash } from "./sprites.ts"
 
 export * from "./schema.ts"
@@ -18,6 +18,9 @@ const petHue = (pet: DenPet) => pet.appearance.hue ?? hash(pet.id) % 360
 // Visitors that left props keep rendering (leaving) so they can wave and walk out of the door.
 const lastVisitors = new Map<string, DenPet>()
 const ghosts = new Map<string, { pet: DenPet; since: number }>()
+
+const lastHumans = new Map<string, DenHuman>()
+const humanGhosts = new Map<string, { human: DenHuman; since: number }>()
 
 export const Den = Three.component({
   name: "Den",
@@ -42,6 +45,13 @@ export const Den = Three.component({
     lastVisitors.clear()
     for (const p of pets) if (p.visitor) lastVisitors.set(p.id, p)
     for (const [id, g] of ghosts) if (present.has(id) || nowMs - g.since > 12000) ghosts.delete(id)
+    const humans = h.props.humans ?? []
+    const hPresent = new Set(humans.map((p) => p.id))
+    for (const [id, p] of lastHumans) if (!hPresent.has(id) && !humanGhosts.has(id)) humanGhosts.set(id, { human: p, since: nowMs })
+    lastHumans.clear()
+    for (const p of humans) lastHumans.set(p.id, p)
+    for (const [id, g] of humanGhosts) if (hPresent.has(id) || nowMs - g.since > 5000) humanGhosts.delete(id)
+    const ghostHumans = [...humanGhosts.values()].map((g) => g.human)
     const ghostPets = [...ghosts.values()].map((g) => g.pet)
     const flat = (color: string, extra: Record<string, unknown> = {}) =>
       h.meshStandardMaterial.set({ color, flatShading: true, roughness: 0.8, ...extra })
@@ -195,6 +205,50 @@ export const Den = Three.component({
         )
     }
 
+    const humanView = (hu: DenHuman, leaving = false) => {
+      const col = `hsl(${hu.hue}, 75%, 55%)`
+      const dark = "#2f3b57"
+      const side = (s: number, name: string) =>
+        h.group.set({ name, position: [s * 0.46, 0.62, 0], rotation: [0, 0, s * 0.35] }).children(
+          h.mesh.set({ position: [s * 0.06, -0.16, 0], scale: [0.45, 1.3, 0.8] }).children(h.icosahedronGeometry.args(0.17, 0), flat(dark))
+        )
+      return h.group
+        .key(hu.id)
+        .set({ name: `human-${hu.id}` })
+        .onMount(HumanLife({ human: hu, leaving }))
+        .children(
+          h.mesh.set({ position: [0, 0.012, 0], rotation: [-Math.PI / 2, 0, 0] }).children(
+            h.circleGeometry.args(0.55, 12),
+            h.meshBasicMaterial.set({ color: "#10304a", transparent: true, opacity: 0.2, depthWrite: false })
+          ),
+          h.mesh.set({ position: [0, 0.02, 0], rotation: [-Math.PI / 2, 0, 0], visible: hu.isMe }).children(
+            h.ringGeometry.args(0.6, 0.8, 20),
+            h.meshBasicMaterial.set({ color: "#fff2a8", transparent: true, opacity: 0.55, depthWrite: false })
+          ),
+          h.group.set({ name: "body" }).children(
+            h.mesh.set({ position: [0, 0.56, 0], scale: [1, 1.12, 0.95] }).children(h.icosahedronGeometry.args(0.5, 1), flat(dark)),
+            h.mesh.set({ position: [0, 0.5, 0.26], scale: [0.9, 1.15, 0.6] }).children(h.icosahedronGeometry.args(0.34, 1), flat("#f4f8ff")),
+            h.mesh.set({ position: [0, 0.68, 0.5], rotation: [Math.PI / 2, 0, 0] }).children(h.coneGeometry.args(0.075, 0.2, 4), flat("#ffa62b")),
+            ...[-1, 1].map((e) =>
+              h.group.key(`e${e}`).set({ position: [e * 0.15, 0.8, 0.4] }).children(
+                h.mesh.children(h.sphereGeometry.args(0.07, 8, 6), h.meshBasicMaterial.set({ color: "#ffffff" })),
+                h.mesh.set({ position: [0, 0, 0.045] }).children(h.sphereGeometry.args(0.035, 6, 4), h.meshBasicMaterial.set({ color: "#1d2a3a" }))
+              )
+            ),
+            side(-1, "flipL"),
+            side(1, "flipR"),
+            h.mesh.set({ position: [-0.2, 0.05, 0.2], scale: [1, 0.5, 1.5] }).children(h.icosahedronGeometry.args(0.12, 0), flat("#ffa62b")),
+            h.mesh.set({ position: [0.2, 0.05, 0.2], scale: [1, 0.5, 1.5] }).children(h.icosahedronGeometry.args(0.12, 0), flat("#ffa62b")),
+            // beanie
+            h.group.set({ position: [0, 1.06, 0] }).children(
+              h.mesh.children(h.sphereGeometry.args(0.36, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), flat(col, { side: THREE.DoubleSide })),
+              h.mesh.set({ position: [0, 0.02, 0] }).children(h.cylinderGeometry.args(0.375, 0.375, 0.08, 8), flat("#fff4e0")),
+              h.mesh.set({ position: [0, 0.38, 0] }).children(h.icosahedronGeometry.args(0.09, 0), flat("#fff4e0"))
+            )
+          )
+        )
+    }
+
     // ---------- memory shelf
     const shown = memories.slice(0, MAX_MEMORIES)
     const snowballs = shown.map((m, i) => {
@@ -244,7 +298,19 @@ export const Den = Three.component({
           h.meshStandardMaterial.set({ color: "#ffffff", flatShading: true, side: THREE.BackSide, roughness: 0.35, emissive: "#7db8f2", emissiveIntensity: 0.22 })
         ),
         // ---- floor
-        h.mesh.set({ rotation: [-Math.PI / 2, 0, 0] }).children(
+        h.mesh
+          .set({ rotation: [-Math.PI / 2, 0, 0] })
+          .on("click", (p: Three.PointerPayload) => {
+            let x = p.hit.point.x
+            let z = Math.max(-3.4, p.hit.point.z)
+            const r = Math.hypot(x, z)
+            if (r > 4.9) {
+              x *= 4.9 / r
+              z *= 4.9 / r
+            }
+            return DenMessage.ClickedFloor({ x, z })
+          })
+          .children(
           h.circleGeometry.args(6.6, 28),
           flat(ICE, { roughness: 0.3, metalness: 0.05 })
         ),
@@ -349,7 +415,9 @@ export const Den = Three.component({
 
         // ---- pets
         ...pets.map((p) => petView(p)),
-        ...ghostPets.map((p) => petView(p, true))
+        ...ghostPets.map((p) => petView(p, true)),
+        ...humans.map((p) => humanView(p)),
+        ...ghostHumans.map((p) => humanView(p, true))
       )
   }
 })

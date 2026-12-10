@@ -1,7 +1,7 @@
 import * as FrameLoop from "@effect/ui-three/FrameLoop"
 import { Effect, Schema } from "effect"
 import * as THREE from "three"
-import type { DenBubble, DenHandoff, DenPet } from "./schema.ts"
+import type { DenBubble, DenHandoff, DenHuman, DenPet } from "./schema.ts"
 import {
   bubbleTexture,
   dropTexture,
@@ -197,6 +197,20 @@ export const PetLife = FrameLoop.step(
         for (const c of node.parent.children) if (c !== node && c.userData.guest !== true && c.userData.status === "working") return true
         return false
       }
+      const findHuman = () => {
+        if (!node.parent) return null
+        let best: THREE.Vector3 | null = null
+        let bd = 3.5
+        for (const c of node.parent.children) {
+          if (c.userData.human !== true || !c.visible) continue
+          const d = Math.hypot(c.position.x - node.position.x, c.position.z - node.position.z)
+          if (d < bd) {
+            bd = d
+            best = c.position
+          }
+        }
+        return best
+      }
       const findGuest = () => {
         if (!node.parent) return null
         for (const c of node.parent.children) if (c !== node && c.userData.guest === true && c.userData.arrived === true) return c.position
@@ -334,7 +348,7 @@ export const PetLife = FrameLoop.step(
         } else if (status === "idle" && !egg) {
           if (wait > 0) {
             wait -= dt
-            const g = findGuest()
+            const g = findGuest() ?? (Math.sin(t * 0.3 + phase) > 0 ? findHuman() : null)
             if (g && Math.hypot(g.x - node.position.x, g.z - node.position.z) < 4.5) {
               heading = lerpAngle(heading, Math.atan2(g.x - node.position.x, g.z - node.position.z), Math.min(1, dt * 3))
             }
@@ -631,6 +645,109 @@ export const Flicker = FrameLoop.step(
           flames.scale.set(1 + Math.sin(t * 9) * 0.06, f * 1.1, 1 + Math.cos(t * 8) * 0.06)
           flames.rotation.y = t * 0.8
         }
+      }
+    })
+)
+
+/** A signed-in human: a penguin-ish waddler that walks to its target, pops in at the door, fades out when removed. */
+export const HumanLife = FrameLoop.step(
+  "HumanLife",
+  { args: { human: Schema.Any, leaving: Schema.Any } },
+  (node: THREE.Group, args) =>
+    Effect.sync(() => {
+      const first = args().human as DenHuman
+      const phase = rand01(first.id, 1) * 10
+      const body = node.getObjectByName("body") as THREE.Object3D
+      node.position.copy(DOOR).multiplyScalar(0.92)
+      node.position.y = 0
+      node.userData.human = true
+      let heading = Math.atan2(-node.position.x, -node.position.z)
+      let still = 0
+      const born = { t: -1 }
+      let leaveAt = -1
+      let name = first.name
+
+      const nameTag = makeSprite(nameTagTexture(first.name), 1.3, 0.325)
+      nameTag.position.set(0, 1.5, 0)
+      node.add(nameTag)
+      const flag = makeSprite(signTexture("visiting"), 0.9, 0.18)
+      flag.position.set(0, 1.78, 0)
+      flag.visible = first.guest
+      node.add(flag)
+
+      type M = THREE.Material & { opacity: number; transparent: boolean }
+      let mats: Array<{ m: M; base: number }> | null = null
+      const collect = () => {
+        const out: Array<{ m: M; base: number }> = []
+        node.traverse((o) => {
+          const m = (o as THREE.Mesh).material as M | undefined
+          if (m && "opacity" in m && !(o instanceof THREE.Sprite)) out.push({ m, base: m.opacity })
+        })
+        for (const e of out) e.m.transparent = true
+        return out
+      }
+      const flipL = node.getObjectByName("flipL")
+      const flipR = node.getObjectByName("flipR")
+      const target = new THREE.Vector3()
+
+      return (frame) => {
+        const dt = Math.min(frame.delta, 0.05)
+        const t = frame.elapsed
+        if (born.t < 0) born.t = t
+        const h = args().human as DenHuman
+        if (!mats) mats = collect()
+        if (h.name !== name) {
+          name = h.name
+          nameTag.material.map = nameTagTexture(h.name)
+        }
+        flag.visible = h.guest
+
+        target.set(h.x, 0, h.z)
+        constrain(target)
+        const dx = target.x - node.position.x
+        const dz = target.z - node.position.z
+        const d = Math.hypot(dx, dz)
+        const age = t - born.t
+        const walking = d > 0.06 && age > 0.5
+        if (walking) {
+          const step = Math.min(d, 1.6 * dt)
+          node.position.x += (dx / d) * step
+          node.position.z += (dz / d) * step
+          heading = lerpAngle(heading, Math.atan2(dx, dz), Math.min(1, dt * 8))
+          still = 0
+        } else {
+          still += dt
+          if (still > 1.2) heading = lerpAngle(heading, 0, Math.min(1, dt * 2))
+        }
+
+        const tt = t * 9 + phase
+        const rock = walking ? Math.sin(tt) * 0.13 : 0
+        const bob = walking ? Math.abs(Math.sin(tt)) * 0.06 : Math.sin(t * 2 + phase) * 0.01
+        let scale = 1
+        let y = bob
+        if (age < 0.7) {
+          scale = Math.max(0.001, easeOutBack(Math.min(1, age / 0.7)))
+          y += Math.sin(Math.min(1, age / 0.7) * Math.PI) * 0.35
+        }
+
+        let fade = 1
+        if (args().leaving === true) {
+          if (leaveAt < 0) leaveAt = t
+          fade = Math.max(0, 1 - (t - leaveAt) / 0.7)
+          if (fade <= 0) node.visible = false
+        }
+        for (const e of mats) e.m.opacity = e.base * fade
+        nameTag.material.opacity = fade
+        flag.material.opacity = fade
+
+        body.position.set(0, y, 0)
+        body.rotation.set(0, heading, rock)
+        body.scale.setScalar(scale * (1 + (walking ? 0 : Math.sin(t * 2 + phase) * 0.015)))
+        const sw = walking ? Math.sin(tt) * 0.7 : Math.sin(t * 1.5 + phase) * 0.05
+        if (flipL) flipL.rotation.z = 0.35 + sw
+        if (flipR) flipR.rotation.z = -0.35 + sw
+        nameTag.position.y = 1.5 * scale
+        flag.position.y = nameTag.position.y + 0.3
       }
     })
 )

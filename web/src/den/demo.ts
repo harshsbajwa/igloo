@@ -20,5 +20,9 @@ export const demoDen: DenProps = {
   ],
   bubbles: [],
   handoffs: [],
+  humans: [
+    { id: "h1", name: "You", hue: 280, x: -1.2, z: 2.4, isMe: true, guest: false },
+    { id: "h2", name: "Sam", hue: 30, x: 1.4, z: 0.6, isMe: false, guest: true }
+  ],
   selected: null
 }
