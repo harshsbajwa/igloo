@@ -150,7 +150,7 @@ export const homeView = (h: H, m: AppModel) => {
           renderer: "webgl",
           settings: { toneMapping: "aces" },
           onEmit: (event) =>
-            event._tag === "PickedPet" ? AppMessage.PickedPet({ id: event.id }) : AppMessage.PickedMemory({ id: event.id }),
+            event._tag === "PickedPet" ? AppMessage.PickedPet({ id: event.id }) : event._tag === "PickedMemory" ? AppMessage.PickedMemory({ id: event.id }) : AppMessage.ReadyRenderer({ backend: "floor-click-todo-S1" }),
           onReady: ({ backend }) => AppMessage.ReadyRenderer({ backend }),
           onUnavailable: ({ reason }) => AppMessage.FailedRenderer({ reason })
         }).class("den").attr("aria-label", "The igloo"),
