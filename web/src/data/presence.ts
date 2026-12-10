@@ -26,6 +26,15 @@ export const humansStream = (org: string, me: { id: string; name: string; guest:
         self = mine
         state.set(me.id, mine)
         const emit = () => Queue.offerUnsafe(queue, list())
+        // supabase.channel() returns an existing channel for the same topic. A restarted subscription can run
+        // before the previous release finished removing it, and adding listeners after subscribe() throws.
+        // Drop any stale channel for this topic synchronously so we always get a fresh one.
+        const topic = `realtime:room:${org}`
+        const rt = supabase.realtime as unknown as { channels: Array<RealtimeChannel> }
+        for (const stale of rt.channels.filter((c) => c.topic === topic)) {
+          rt.channels = rt.channels.filter((c) => c !== stale)
+          void stale.unsubscribe()
+        }
         const ch = supabase.channel(`room:${org}`, { config: { presence: { key: me.id } } })
         const rebuild = () => {
           const ps = ch.presenceState() as Record<string, Array<Record<string, any>>>
