@@ -1,48 +1,274 @@
-import { UiSchema } from "@effect/ui"
-import { Html } from "@effect/ui/html"
-import * as ThreeCanvas from "@effect/ui-three/ThreeCanvas"
-import { Schema } from "effect"
-import { DenCanvas, DenPet } from "../den/Den.ts"
-import { demoDen } from "../den/demo.ts"
+import { Command, Head, Router, Subscription } from "@effect/ui"
+import { Html, HtmlHead } from "@effect/ui/html"
+import { Schema, Stream } from "effect"
+import { genomeFromId } from "../data/api.ts"
+import { authStream, changesStream } from "../data/realtime.ts"
+import type { Agent } from "../data/types.ts"
+import { Call, CopyText } from "./commands.ts"
+import { AppMessage, AppModel } from "./model.ts"
+import { AppRoute } from "./routes.ts"
+import { consentView } from "./views/Consent.ts"
+import { homeView } from "./views/Home.ts"
+import { inviteView } from "./views/Invite.ts"
+import { settingsView } from "./views/Settings.ts"
+import { signInView } from "./views/SignIn.ts"
 
-/** App shell. S1 owns app/**: routes (auth, consent/hatch, settings), side panel, data wiring. */
-export const AppModel = Schema.Struct({
-  pets: Schema.Array(DenPet),
-  selected: Schema.NullOr(Schema.String)
+export { AppMessage, AppModel }
+
+type Rows = ReadonlyArray<any>
+const ORG_KEY = "igloo.org"
+const snapshot = (org: string) => Call.make({ op: "snapshot", args: { org } })
+const field = (m: AppModel, k: string, d = "") => m.fields[k] ?? d
+const clean = (s: string) => s.replace(/[^\w .-]/g, "").trim()
+
+const upsert = (rows: Rows, row: any, front: boolean): Rows => {
+  const { embedding: _e, ...r } = row
+  const i = rows.findIndex((x) => x.id === r.id)
+  if (i >= 0) return rows.map((x, j) => (j === i ? { ...x, ...r } : x))
+  return front ? [r, ...rows] : [...rows, r]
+}
+const applyChange = (rows: Rows, event: string, row: any, old: any, front: boolean): Rows =>
+  event === "DELETE" ? rows.filter((x) => x.id !== old?.id) : upsert(rows, row, front)
+
+const initialModel = (route: typeof AppRoute.Type): AppModel => ({
+  route,
+  auth: { ready: false, userId: null, email: null },
+  orgs: [], orgsLoaded: false, orgId: null,
+  agents: [], memories: [], messages: [], tasks: [], members: [], invites: [],
+  selected: null, fields: {},
+  appearance: { hue: 200, hat: "none", eyes: "round", accessory: "none" },
+  customizing: false, confirmRemove: false, menuOpen: false, scopeFilter: "all",
+  hatch: { authId: null, details: null, status: "idle", error: null },
+  notice: null, error: null, magicSent: false, inviteLink: null, busy: false, now: 0
 })
 
-export const AppMessage = UiSchema.TaggedEnum({
-  PickedPet: { id: Schema.String },
-  PickedMemory: { id: Schema.String },
-  ReadyRenderer: { backend: Schema.String },
-  FailedRenderer: { reason: Schema.String }
-})
+export const App = Html.component({
+  name: "App",
+  props: Schema.Struct({ route: AppRoute }),
+  model: AppModel,
+  message: AppMessage
+}).make({
+  init: ($) => initialModel($.props.route),
+  update: ($, message) => {
+    const m = $.model
+    /** Evolve, and kick off the consent lookup when the route + session call for it. */
+    const evolveWith = (patch: Partial<AppModel>) => {
+      const next = { ...m, ...patch }
+      const r = next.route
+      if (r._tag === "Consent" && r.search.authorization_id && next.auth.userId && next.hatch.authId !== r.search.authorization_id) {
+        const id = r.search.authorization_id
+        return $.evolve({ ...patch, hatch: { authId: id, details: null, status: "loading", error: null } })
+          .run(Call.make({ op: "getAuthDetails", args: { id } }))
+      }
+      return $.evolve(patch)
+    }
+    const fail = (error: string | null) => $.evolve({ error, busy: false })
 
-
-export const App = Html.component({ name: "App", model: AppModel, message: AppMessage }).make({
-  init: () => ({ pets: demoDen.pets, selected: null }),
-  update: {
-    PickedPet: ($, { id }) => $.evolve({ selected: id }),
-    PickedMemory: ($) => $.model,
-    ReadyRenderer: ($) => $.model,
-    FailedRenderer: ($) => $.model
+    return AppMessage.match(message, {
+      ChangedRoute: ({ route }) => evolveWith({ route, error: null }),
+      ChangedAuth: ({ userId, email }) => {
+        const auth = { ready: true, userId, email }
+        if (userId === m.auth.userId && m.auth.ready) return $.evolve({ auth })
+        if (!userId) return $.evolve({ auth, orgs: [], orgsLoaded: false, orgId: null, agents: [], memories: [], messages: [], tasks: [] })
+        return evolveWith({ auth }).run(Call.make({ op: "listOrgs", args: null }))
+      },
+      Ticked: ({ now }) => $.evolve({ now }),
+      Changed: ({ table, event, row, old }) =>
+        $.evolve({
+          agents: table === "agents" ? applyChange(m.agents, event, row, old, false) : m.agents,
+          messages: table === "messages" ? applyChange(m.messages, event, row, old, true) : m.messages,
+          tasks: table === "tasks" ? applyChange(m.tasks, event, row, old, true) : m.tasks,
+          memories: table === "memories" ? applyChange(m.memories, event, row, old, true) : m.memories
+        }),
+      Returned: ({ op, ok, data, error, args }) => {
+        if (!ok) {
+          if (["getAuthDetails", "hatch", "approve", "deny"].includes(op)) {
+            return $.evolve({ hatch: { ...m.hatch, status: "error", error }, busy: false })
+          }
+          return fail(error)
+        }
+        const refresh = m.orgId ? snapshot(m.orgId) : null
+        const done = (patch: Partial<AppModel>) => {
+          const s = $.evolve({ ...patch, busy: false, error: null })
+          return refresh ? s.run(refresh) : s
+        }
+        switch (op) {
+          case "listOrgs": {
+            const orgs = data as Rows
+            const saved = localStorage.getItem(ORG_KEY)
+            const orgId = [m.orgId, saved].find((id) => id && orgs.some((o) => o.id === id)) ?? orgs[0]?.id ?? null
+            if (orgId) localStorage.setItem(ORG_KEY, orgId)
+            const s = $.evolve({ orgs, orgsLoaded: true, orgId, busy: false })
+            return orgId ? s.run(snapshot(orgId)) : s
+          }
+          case "snapshot": {
+            if (args?.org !== m.orgId) return $.model
+            const d = data as Record<string, Rows>
+            return $.evolve({
+              agents: d.agents ?? [], memories: (d.memories ?? []).map(({ embedding: _e, ...r }: any) => r),
+              messages: d.messages ?? [], tasks: d.tasks ?? [], members: d.members ?? [], invites: d.invites ?? []
+            })
+          }
+          case "createIgloo": {
+            const id = String(data)
+            localStorage.setItem(ORG_KEY, id)
+            return $.evolve({ orgId: id, menuOpen: false, busy: false, fields: { ...m.fields, newIgloo: "" } })
+              .run(Call.make({ op: "listOrgs", args: null }))
+          }
+          case "getAuthDetails": {
+            const d = data as any
+            if (d && "redirect_url" in d) return $.evolve({ hatch: { ...m.hatch, status: "redirecting" } })
+            const clientId: string = d.client.id
+            const name = clean(String(d.client.name ?? "")).split(/\s+/).slice(0, 2).join(" ") || "Buddy"
+            return $.evolve({
+              hatch: { ...m.hatch, details: d, status: "ready", error: null },
+              appearance: { hue: 200, hat: "none", eyes: "round", accessory: "none", ...genomeFromId(clientId) } as AppModel["appearance"],
+              fields: { ...m.fields, petName: m.fields.petName ?? name }
+            })
+          }
+          case "hatch":
+            return $.evolve({ hatch: { ...m.hatch, status: "hatching" } })
+              .run(Call.make({ op: "approve", args: { id: m.hatch.authId } }))
+          case "approve":
+          case "deny":
+            return $.evolve({ hatch: { ...m.hatch, status: "redirecting" } })
+          case "signInOtp":
+            return $.evolve({ magicSent: true, busy: false })
+          case "copy":
+            return $.evolve({ notice: "Copied to clipboard" })
+          case "sendMessage":
+            return done({ fields: { ...m.fields, msg: "" }, notice: args?.kind === "wake" ? "Wake-up sent" : "Message sent" })
+          case "updateAgent":
+            return done({ customizing: false, notice: "Saved" })
+          case "deleteAgent":
+            return done({ selected: null, confirmRemove: false, notice: "Pet removed" })
+          case "createInvite":
+            return done({ inviteLink: `${location.origin}/invite/${String(data)}`, fields: { ...m.fields, inviteEmail: "" } })
+          default:
+            return done({})
+        }
+      },
+      UpdatedField: ({ name, value }) => $.evolve({ fields: { ...m.fields, [name]: value } }),
+      ClickedGithub: () => $.evolve({ busy: true, error: null }).run(Call.make({ op: "signInGithub", args: null })),
+      SubmittedEmail: () => {
+        const email = field(m, "email").trim()
+        return email ? $.evolve({ busy: true, error: null }).run(Call.make({ op: "signInOtp", args: { email } })) : $.model
+      },
+      ClickedSignOut: () => $.evolve({ menuOpen: false }).run(Call.make({ op: "signOut", args: null })),
+      PickedPet: ({ id }) => {
+        const pet = (m.agents as Rows).find((a) => a.id === id)
+        return $.evolve({
+          selected: id, customizing: false, confirmRemove: false,
+          fields: { ...m.fields, msg: "", webhook: pet?.webhook_url ?? "", memq: "" }
+        })
+      },
+      PickedMemory: () => $.model,
+      ClickedClosePanel: () => $.evolve({ selected: null }),
+      ToggledMenu: () => $.evolve({ menuOpen: !m.menuOpen }),
+      ClickedSwitchOrg: ({ id }) => {
+        localStorage.setItem(ORG_KEY, id)
+        return $.evolve({ orgId: id, menuOpen: false, selected: null, agents: [], memories: [], messages: [], tasks: [], members: [], invites: [] })
+          .run(snapshot(id))
+      },
+      SubmittedNewIgloo: () => {
+        const name = field(m, "newIgloo").trim()
+        return name ? $.evolve({ busy: true }).run(Call.make({ op: "createIgloo", args: { name } })) : $.model
+      },
+      ClickedWake: () =>
+        m.orgId && m.selected
+          ? $.run(Call.make({ op: "sendMessage", args: { org: m.orgId, agent: m.selected, kind: "wake", body: "Wake up! Someone in the igloo is asking for you." } }))
+          : $.model,
+      SubmittedSend: () => {
+        const body = field(m, "msg").trim()
+        return m.orgId && m.selected && body
+          ? $.run(Call.make({ op: "sendMessage", args: { org: m.orgId, agent: m.selected, kind: "chat", body } }))
+          : $.model
+      },
+      ClickedCustomize: () => {
+        const pet = (m.agents as Rows).find((a) => a.id === m.selected) as Agent | undefined
+        const a = pet?.appearance ?? {}
+        return $.evolve({
+          customizing: true,
+          appearance: { hue: a.hue ?? 200, hat: a.hat ?? "none", eyes: a.eyes ?? "round", accessory: a.accessory ?? "none" }
+        })
+      },
+      ClickedCancelCustomize: () => $.evolve({ customizing: false }),
+      ClickedSaveCustomize: () => {
+        const pet = (m.agents as Rows).find((a) => a.id === m.selected) as Agent | undefined
+        if (!pet) return $.model
+        return $.evolve({ busy: true }).run(Call.make({
+          op: "updateAgent",
+          args: {
+            id: pet.id,
+            patch: { appearance: { ...pet.appearance, species: "blob", ...m.appearance }, webhook_url: field(m, "webhook").trim() || null }
+          }
+        }))
+      },
+      ClickedRemovePet: () => $.evolve({ confirmRemove: true }),
+      ClickedCancelRemovePet: () => $.evolve({ confirmRemove: false }),
+      ClickedConfirmRemovePet: () => m.selected ? $.run(Call.make({ op: "deleteAgent", args: { id: m.selected } })) : $.model,
+      ClickedDeleteMemory: ({ id }) => $.run(Call.make({ op: "deleteMemory", args: { id } })),
+      PickedAppearance: ({ key, value }) =>
+        $.evolve({ appearance: { ...m.appearance, [key]: key === "hue" ? Number(value) : value } }),
+      ClickedShuffleLook: () =>
+        $.evolve({ appearance: { ...m.appearance, ...genomeFromId(String(Date.now())) } as AppModel["appearance"] }),
+      ClickedHatch: () => {
+        const d = m.hatch.details as any
+        const name = clean(field(m, "petName")) || "Buddy"
+        if (!d) return $.model
+        if (!m.orgId) return $.evolve({ hatch: { ...m.hatch, error: "Pick or create an igloo first." } })
+        return $.evolve({ hatch: { ...m.hatch, status: "hatching", error: null } }).run(Call.make({
+          op: "hatch",
+          args: { org: m.orgId, clientId: d.client.id, name, kind: String(d.client.name ?? "agent").toLowerCase(), appearance: { species: "blob", ...m.appearance } }
+        }))
+      },
+      ClickedDeny: () =>
+        m.hatch.authId ? $.run(Call.make({ op: "deny", args: { id: m.hatch.authId } })) : $.model,
+      ClickedCreateInvite: () =>
+        m.orgId
+          ? $.evolve({ busy: true }).run(Call.make({ op: "createInvite", args: { org: m.orgId, email: field(m, "inviteEmail").trim(), role: field(m, "inviteRole", "member") } }))
+          : $.model,
+      ClickedCopy: ({ text }) => $.run(CopyText.make({ text })),
+      ClickedChangeRole: ({ user, role }) =>
+        m.orgId ? $.run(Call.make({ op: "updateMember", args: { org: m.orgId, user, role } })) : $.model,
+      ClickedRemoveMember: ({ user }) =>
+        m.orgId ? $.run(Call.make({ op: "removeMember", args: { org: m.orgId, user } })) : $.model,
+      ClickedRevokeInvite: ({ id }) => $.run(Call.make({ op: "revokeInvite", args: { id } })),
+      ClickedAcceptInvite: ({ token }) => $.evolve({ busy: true }).run(Call.make({ op: "acceptInvite", args: { token } })),
+      PickedScopeFilter: ({ scope }) => $.evolve({ scopeFilter: scope }),
+      DismissedNotice: () => $.evolve({ notice: null, error: null }),
+      ReadyRenderer: () => $.model,
+      FailedRenderer: ({ reason }) => $.evolve({ error: `3D view unavailable: ${reason}` })
+    })
   },
-  view: (h, model) =>
-    h.main.class("app").children(
-      h.header.class("topbar").children(h.h1("igloo")),
-      ThreeCanvas.view(h, DenCanvas, {
-        props: { ...demoDen, pets: model.pets, selected: model.selected },
-        renderer: "webgl",
-        settings: { toneMapping: "aces" },
-        onEmit: (event) =>
-          event._tag === "PickedPet" ? AppMessage.PickedPet({ id: event.id }) : AppMessage.PickedMemory({ id: event.id }),
-        onReady: ({ backend }) => AppMessage.ReadyRenderer({ backend }),
-        onUnavailable: ({ reason }) => AppMessage.FailedRenderer({ reason })
-      }).class("den").attr("aria-label", "The igloo"),
-      h.aside.class("panel").children(
-        model.selected === null
-          ? h.p("Click a pet.")
-          : h.p(`Selected ${model.pets.find((p) => p.id === model.selected)?.name ?? "?"}`)
+  subscriptions: ({ model }) => [
+    Router.subscription(AppRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
+    Subscription.make("auth", authStream.pipe(Stream.map((s) => AppMessage.ChangedAuth(s)))),
+    Subscription.make("tick", Stream.tick("5 seconds").pipe(Stream.map(() => AppMessage.Ticked({ now: Date.now() })))),
+    model.orgId !== null && model.auth.userId !== null &&
+      Subscription.make("changes", model.orgId, (org) => changesStream(org).pipe(Stream.map((c) => AppMessage.Changed(c))))
+  ],
+  head: () => [Head.titleTemplate((t) => `${t} · igloo`), HtmlHead.lang("en")],
+  view: (h, model) => {
+    const route = model.route
+    const shell = (body: ReturnType<typeof homeView>) =>
+      h.div.class("shell").children(
+        body,
+        (model.notice !== null || model.error !== null) &&
+          h.div.class("toast", model.error !== null && "toast-error").attr("role", "status").children(
+            h.span(model.error ?? model.notice ?? ""),
+            h.button.class("toast-x").attr("aria-label", "Dismiss").on("click", AppMessage.DismissedNotice()).children("×")
+          )
       )
-    )
+    if (!model.auth.ready) return h.div.class("splash").children(h.div.class("splash-egg"), h.p("Warming up the igloo…"))
+    if (model.auth.userId === null) return shell(signInView(h, model))
+    return shell(AppRoute.match(route, {
+      Index: () => homeView(h, model),
+      Consent: () => consentView(h, model),
+      Settings: () => settingsView(h, model),
+      Invite: (r) => inviteView(h, model, r.params.token),
+      NotFound: () => homeView(h, model)
+    }))
+  }
 })
+void Command
