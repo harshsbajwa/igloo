@@ -62,9 +62,10 @@ input:focus { border-color: var(--blue); box-shadow: 0 0 0 4px rgba(79,155,232,.
 .menu-item { text-align: left; padding: 9px 12px; border-radius: 12px; border: 0; background: transparent; cursor: pointer; font-weight: 600; } .menu-item:hover, .menu-on { background: var(--sky); }
 .menu-new { display: flex; gap: 6px; padding-top: 6px; border-top: 2px dashed var(--line); margin-top: 4px; } .menu-new input { padding: 7px 10px; }
 
-.home { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 360px; gap: 0; }
+.home { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) min(380px, 34vw); gap: 0; }
 .den-wrap { position: relative; min-height: 0; } .den-wrap .den { position: absolute; inset: 0; }
-.panel { background: rgba(255,255,255,.92); border-left: 2px solid var(--line); padding: 18px; display: grid; gap: 14px; align-content: start; overflow: auto; }
+.panel { min-width: 0; background: #f7fafc; border-left: 1px solid var(--line); padding: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; }
+.panel * { min-width: 0; max-width: 100%; }
 .panel-empty { color: var(--ink-soft); }
 .panel-head { display: flex; align-items: center; gap: 12px; } .panel-title { flex: 1; display: grid; gap: 4px; }
 .activity { background: var(--frost); border-radius: 14px; padding: 8px 12px; color: var(--ink-soft); }
