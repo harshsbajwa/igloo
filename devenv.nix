@@ -23,8 +23,8 @@ in
 
   scripts = {
     # secrets come from secretspec (keyring), never from files in the repo
-    sb-config-push.exec = ''secretspec run -- supabase config push --remote --yes'';
-    sb-db-push.exec = ''secretspec run -- bash -c 'supabase db push --remote --yes -p "$SUPABASE_DB_PASSWORD"' '';
+    sb-config-push.exec = ''secretspec run -p keyring -- supabase config push --remote --yes'';
+    sb-db-push.exec = ''secretspec run -p keyring -- bash -c 'supabase db push --remote --yes -p "$SUPABASE_DB_PASSWORD"' '';
     web-deploy.exec = ''cd "$DEVENV_ROOT/web" && bun run build && cf deploy'';
   };
 
