@@ -90,7 +90,7 @@ export const TopBar = (h: H, m: AppModel) => {
     h.a.class("brand").attr("href", "/").children(h.span.class("brand-mark"), h.span("igloo")),
     h.div.class("switcher").children(
       h.button.class("btn btn-soft").attr("aria-expanded", m.menuOpen ? "true" : "false").on("click", AppMessage.ToggledMenu())
-        .children(org ? org.name : "Pick an igloo", " ▾"),
+        .children(org ? org.name : "Pick an igloo"),
       m.menuOpen && h.div.class("menu").children(
         orgs.map((o) =>
           h.button.key(o.id).class("menu-item", o.id === m.orgId && "menu-on")
@@ -106,7 +106,7 @@ export const TopBar = (h: H, m: AppModel) => {
       h.span.key(u.id).class("here-dot", u.isMe && "here-me").attr("title", `${u.name}${u.isMe ? " (you)" : ""}`)
         .attr("style", `--hue:${u.hue}`).children(String(u.name).slice(0, 1).toUpperCase()))),
     h.nav.class("topnav").children(
-      h.a.class("btn btn-soft").attr("href", "/settings").children("Members & memories"),
+      h.a.class("btn btn-soft").attr("href", "/settings").children("Settings"),
       h.button.class("btn btn-soft").on("click", AppMessage.ClickedSignOut()).children(m.auth.email ?? "Sign out")
     )
   )

@@ -89,6 +89,13 @@ export const App = Html.component({
       ClickedFloor: ({ x, z }) => $.run(Move.make({ x, z })),
       ChangedAuth: ({ userId, email, name }) => {
         const auth = { ready: true, userId, email, name }
+        if (userId) {
+          const ret = sessionStorage.getItem("igloo.return")
+          if (ret) {
+            sessionStorage.removeItem("igloo.return")
+            if (ret !== location.pathname + location.search) location.replace(ret)
+          }
+        }
         if (userId === m.auth.userId && m.auth.ready) return $.evolve({ auth })
         if (!userId) return $.evolve({ auth, orgs: [], orgsLoaded: false, orgId: null, agents: [], memories: [], messages: [], tasks: [] })
         return evolveWith({ auth }).run(Call.make({ op: "listOrgs", args: null }))
@@ -109,6 +116,7 @@ export const App = Html.component({
           if (["getAuthDetails", "hatch", "approve", "deny"].includes(op)) {
             return $.evolve({ hatch: { ...m.hatch, status: "error", error }, busy: false })
           }
+          if (op === "listOrgs") return $.evolve({ orgsLoaded: true, error, busy: false })
           return fail(error)
         }
         const refresh = m.orgId ? snapshot(m.orgId) : null
@@ -293,7 +301,7 @@ export const App = Html.component({
     Subscription.make("auth", authStream.pipe(Stream.map((s) => AppMessage.ChangedAuth(s)))),
     Subscription.make("tick", Stream.tick("5 seconds").pipe(Stream.map(() => AppMessage.Ticked({ now: Date.now() })))),
     ...presenceSubs(model),
-    model.orgId !== null && model.auth.userId !== null &&
+    model.orgId !== null && model.auth.userId !== null && model.route._tag !== "Consent" &&
       Subscription.make("changes", model.orgId, (org) => changesStream(org).pipe(Stream.map((c) => AppMessage.Changed(c))))
   ],
   head: () => [Head.titleTemplate((t) => `${t} · igloo`), HtmlHead.lang("en")],
@@ -308,8 +316,10 @@ export const App = Html.component({
             h.button.class("toast-x").attr("aria-label", "Dismiss").on("click", AppMessage.DismissedNotice()).children("×")
           )
       )
-    if (!model.auth.ready) return h.div.class("splash").children(h.div.class("splash-egg"), h.p("Warming up the igloo…"))
+    const splash = () => h.div.class("splash").children(h.div.class("brand-mark brand-big"), h.div.class("spinner"), h.p("Warming up the igloo…"))
+    if (!model.auth.ready) return splash()
     if (model.auth.userId === null) return shell([signInView(h, model)])
+    if (!model.orgsLoaded) return splash()
     return shell([AppRoute.match(route, {
       Index: () => homeView(h, model),
       Consent: () => consentView(h, model),

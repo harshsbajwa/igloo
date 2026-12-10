@@ -13,7 +13,7 @@ const neighborsSection = (h: H, m: AppModel, admin: boolean) => {
   return h.section.class("card block-card").children(
     h.h2("Neighbors"),
     org && h.div.class("stack").children(
-      h.span.class("muted").children("Your igloo's address"),
+      h.span.class("muted").children("Address"),
       CopyBox(h, org.slug)
     ),
     admin
@@ -47,7 +47,7 @@ export const settingsView = (h: H, m: AppModel) => {
   return h.div.class("page").children(
     TopBar(h, m),
     h.main.class("settings").children(
-      h.a.class("link").attr("href", "/").children("← Back to the igloo"),
+      h.a.class("link").attr("href", "/").children("Back to the igloo"),
       h.h1(org ? `${org.name} settings` : "Settings"),
       neighborsSection(h, m, admin),
       h.section.class("card block-card").children(
@@ -104,7 +104,7 @@ export const settingsView = (h: H, m: AppModel) => {
                 h.td.children(h.span.class("scope", `scope-${x.scope}`).children(x.scope)),
                 h.td.children(h.div.class("warmth").children(h.div.class("warmth-fill").attr("style", `width:${Math.min(100, Math.round(Number(x.warmth) * 100 / 1.5))}%`))),
                 h.td.class("muted").children(ago(x.created_at, m.now)),
-                h.td.children(h.button.class("icon-btn").attr("aria-label", "Delete memory").on("click", AppMessage.ClickedDeleteMemory({ id: x.id })).children("🗑"))
+                h.td.children(h.button.class("icon-btn").attr("aria-label", "Delete memory").on("click", AppMessage.ClickedDeleteMemory({ id: x.id })).children("Delete"))
               )))
           )
       )

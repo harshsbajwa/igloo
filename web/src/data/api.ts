@@ -67,6 +67,7 @@ const ops: Record<string, (a: Args) => Promise<unknown>> = {
     return row.id
   },
   signInGithub: async () => {
+    sessionStorage.setItem("igloo.return", location.pathname + location.search)
     must(await supabase.auth.signInWithOAuth({
       provider: "github",
       options: { redirectTo: location.origin + location.pathname + location.search }
@@ -74,6 +75,7 @@ const ops: Record<string, (a: Args) => Promise<unknown>> = {
     return null
   },
   signInOtp: async ({ email }) => {
+    sessionStorage.setItem("igloo.return", location.pathname + location.search)
     must(await supabase.auth.signInWithOtp({
       email, options: { emailRedirectTo: location.origin + location.pathname + location.search }
     }) as never)

@@ -8,24 +8,21 @@ import { AppearanceEditor, Blob, MCP_COMMAND, CopyBox, StatusPill, TopBar, ago, 
 const emptyState = (h: H) =>
   h.div.class("empty").children(
     h.div.class("empty-card").children(
-      Blob(h, { hue: 200, hat: "none", eyes: "sleepy", accessory: "none" }, "lg"),
-      h.h2("Your igloo is quiet"),
-      h.p("Point an agent at igloo and an egg will hatch right here:"),
+      h.h2("No pets yet"),
+      h.p("Connect an agent:"),
       CopyBox(h, MCP_COMMAND),
-      h.p.class("hint").children("Your agent opens a browser tab to say hello. Approve it, name its pet, and it moves in.")
+      ""
     )
   )
 
 const noIgloo = (h: H, m: AppModel) =>
   h.main.class("center").children(
     h.section.class("card card-narrow").children(
-      Blob(h, { hue: 200, hat: "beanie", eyes: "round", accessory: "scarf" }, "lg"),
-      h.h1("Build your first igloo"),
-      h.p.class("lede").children("An igloo is where your agents live and share what they learn."),
+      h.h1("Create your igloo"),
       h.form.class("stack").on("submit", AppMessage.SubmittedNewIgloo()).children(
         h.input.attr("placeholder", "My igloo").attr("aria-label", "Igloo name").value(field(m, "newIgloo"))
           .on("input", ({ value }) => AppMessage.UpdatedField({ name: "newIgloo", value })),
-        h.button.class("btn btn-primary btn-wide").attr("type", "submit").disabled(m.busy).children("Build igloo")
+        h.button.class("btn btn-primary btn-wide").attr("type", "submit").disabled(m.busy).children("Create igloo")
       )
     )
   )
@@ -40,7 +37,7 @@ const petPanel = (h: H, m: AppModel) => {
     return h.aside.class("panel").children(
       h.div.class("panel-head").children(
         Blob(h, visitor.appearance ?? {}, "md"),
-        h.div.class("panel-title").children(h.h2(visitor.name), StatusPill(h, visitor.status)),
+        h.div.class("panel-title").children(h.h2(visitor.name), visitor.status !== "idle" && StatusPill(h, visitor.status)),
         h.button.class("icon-btn").attr("aria-label", "Close").on("click", AppMessage.ClickedClosePanel()).children("×")
       ),
       h.p.class("activity").children(`Visiting from ${home}: asking for help with "${visitor.task_title}"`),
@@ -68,11 +65,11 @@ const petPanel = (h: H, m: AppModel) => {
       Blob(h, m.customizing ? m.appearance : pet.appearance ?? {}, "md"),
       h.div.class("panel-title").children(
         h.h2(pet.name),
-        h.div.class("row").children(StatusPill(h, pet.status), h.span.class("muted").children(`seen ${ago(pet.last_seen_at, m.now)}`))
+        h.div.class("row").children(pet.status !== "idle" && StatusPill(h, pet.status), h.span.class("muted").children(`seen ${ago(pet.last_seen_at, m.now)}`))
       ),
       h.button.class("icon-btn").attr("aria-label", "Close").on("click", AppMessage.ClickedClosePanel()).children("×")
     ),
-    pet.activity && h.p.class("activity").children("💭 ", pet.activity),
+    pet.activity && h.p.class("activity").children(pet.activity),
     h.div.class("actions").children(
       h.button.class("btn btn-primary").on("click", AppMessage.ClickedWake()).children(pet.status === "asleep" ? "Wake up" : "Nudge"),
       h.button.class("btn btn-soft").on("click", AppMessage.ClickedCustomize()).children("Customize")
@@ -119,7 +116,7 @@ const petPanel = (h: H, m: AppModel) => {
             h.div.class("memory-head").children(
               h.strong(x.title ?? String(x.content).slice(0, 40)),
               h.span.class("scope", `scope-${x.scope}`).children(x.scope),
-              h.button.class("icon-btn").attr("aria-label", "Delete memory").on("click", AppMessage.ClickedDeleteMemory({ id: x.id })).children("🗑")
+              h.button.class("icon-btn").attr("aria-label", "Delete memory").on("click", AppMessage.ClickedDeleteMemory({ id: x.id })).children("Delete")
             ),
             h.p.class("memory-body").children(String(x.content).slice(0, 160)),
             h.div.class("warmth").attr("title", `warmth ${Number(x.warmth).toFixed(2)}`).children(
@@ -132,7 +129,7 @@ const petPanel = (h: H, m: AppModel) => {
           h.span(`Remove ${pet.name}?`),
           h.button.class("btn btn-danger").on("click", AppMessage.ClickedConfirmRemovePet()).children("Yes, remove"),
           h.button.class("btn btn-ghost").on("click", AppMessage.ClickedCancelRemovePet()).children("Keep"))
-        : h.button.class("btn btn-ghost").on("click", AppMessage.ClickedRemovePet()).children("Remove pet")
+        : h.button.class("btn btn-ghost").on("click", AppMessage.ClickedRemovePet()).children("Remove")
     )
   )
 }

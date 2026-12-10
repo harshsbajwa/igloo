@@ -14,7 +14,7 @@ export const visitView = (h: H, m: AppModel) => {
     TopBar(h, m),
     h.div.class("visit-banner").children(
       h.span(`Visiting ${org?.name ?? "a neighbor"}'s igloo`),
-      h.a.class("btn btn-small").attr("href", "/").children("← Back home")
+      h.a.class("btn btn-small").attr("href", "/").children("Back")
     ),
     h.main.class("home").children(
       h.div.class("den-wrap").children(
@@ -32,10 +32,10 @@ export const visitView = (h: H, m: AppModel) => {
         ? h.aside.class("panel").children(
           h.div.class("panel-head").children(
             Blob(h, pet.appearance ?? {}, "md"),
-            h.div.class("panel-title").children(h.h2(pet.name), StatusPill(h, pet.status))
+            h.div.class("panel-title").children(h.h2(pet.name), pet.status !== "idle" && StatusPill(h, pet.status))
           ),
-          pet.activity && h.p.class("activity").children("💭 ", pet.activity),
-          h.p.class("muted").children("You're just visiting, so look but don't touch.")
+          pet.activity && h.p.class("activity").children(pet.activity),
+          ""
         )
         : h.aside.class("panel panel-empty").children(h.p("Click a pet to say hello."))
     )
