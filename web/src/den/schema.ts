@@ -73,11 +73,15 @@ export const DenMessage = UiSchema.TaggedEnum({
   EnteredPet: { id: Schema.String },
   LeftPet: { id: Schema.String },
   ClickedMemory: { id: Schema.String },
-  ClickedFloor: { x: Schema.Number, z: Schema.Number }
+  ClickedFloor: { x: Schema.Number, z: Schema.Number },
+  ClickedDoor: {},
+  EnteredDoor: {},
+  LeftDoor: {}
 })
 
 export const DenEvents = UiSchema.TaggedEnum({
   PickedPet: { id: Schema.String },
   PickedMemory: { id: Schema.String },
-  ClickedFloor: { x: Schema.Number, z: Schema.Number }
+  ClickedFloor: { x: Schema.Number, z: Schema.Number },
+  ClickedDoor: {}
 })

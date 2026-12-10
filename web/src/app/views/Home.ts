@@ -182,7 +182,7 @@ export const homeView = (h: H, m: AppModel) => {
           renderer: "webgl",
           settings: { toneMapping: "aces" },
           onEmit: (event) =>
-            event._tag === "ClickedFloor" ? AppMessage.ClickedFloor({ x: event.x, z: event.z }) : event._tag === "PickedPet" ? AppMessage.PickedPet({ id: event.id }) : AppMessage.PickedMemory({ id: event.id }),
+            event._tag === "ClickedDoor" ? AppMessage.ClickedDoor() : event._tag === "ClickedFloor" ? AppMessage.ClickedFloor({ x: event.x, z: event.z }) : event._tag === "PickedPet" ? AppMessage.PickedPet({ id: event.id }) : AppMessage.PickedMemory({ id: event.id }),
           onReady: ({ backend }) => AppMessage.ReadyRenderer({ backend }),
           onUnavailable: ({ reason }) => AppMessage.FailedRenderer({ reason })
         }).class("den").attr("aria-label", "The igloo"),

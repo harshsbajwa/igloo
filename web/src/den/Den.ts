@@ -5,7 +5,7 @@ import { DenEvents, DenMessage, DenModel, DenProps } from "./schema.ts"
 import type { DenHuman, DenPet } from "./schema.ts"
 import { Handoffs, HumanLife, Orbit, PetLife, constrain } from "./steps.ts"
 import { Layout } from "./layout.ts"
-import { ROOM_CAMERA, SHELF_SLOTS, roomView, shelfRows } from "./room.ts"
+import { DOOR_ANGLE, DOOR_POSITION, ROOM_CAMERA, SHELF_SLOTS, roomView, shelfRows } from "./room.ts"
 import { hash, shadowTexture } from "./sprites.ts"
 import { PALETTE, snapHue } from "./palette.ts"
 
@@ -36,6 +36,15 @@ export const Den = Three.component({
     ClickedPet: ($, { id }) => $.emit(DenEvents.PickedPet({ id })),
     ClickedMemory: ($, { id }) => $.emit(DenEvents.PickedMemory({ id })),
     ClickedFloor: ($, { x, z }) => $.emit(DenEvents.ClickedFloor({ x, z })),
+    ClickedDoor: ($) => $.emit(DenEvents.ClickedDoor()),
+    EnteredDoor: ($) => {
+      document.body.style.cursor = "pointer"
+      return $.model
+    },
+    LeftDoor: ($) => {
+      document.body.style.cursor = ""
+      return $.model
+    },
     EnteredPet: ($, { id }) => $.evolve({ hovered: id }),
     LeftPet: ($, { id }) => ($.model.hovered === id ? $.evolve({ hovered: null }) : $.model)
   },
@@ -143,6 +152,17 @@ export const Den = Three.component({
           constrain(t)
           return DenMessage.ClickedFloor({ x: t.x, z: t.z })
         }),
+        // the doorway: click to open the neighbors menu
+        h.mesh
+          .key("door-hit")
+          .set({
+            position: [DOOR_POSITION.x + Math.sin(DOOR_ANGLE) * 0.5, 1.1, DOOR_POSITION.z + Math.cos(DOOR_ANGLE) * 0.5],
+            rotation: [0, DOOR_ANGLE, 0]
+          })
+          .on("click", DenMessage.ClickedDoor())
+          .on("pointerenter", DenMessage.EnteredDoor())
+          .on("pointerleave", DenMessage.LeftDoor())
+          .children(h.boxGeometry.args(2.8, 2.2, 1.5), h.meshBasicMaterial.set({ colorWrite: false, depthWrite: false })),
         h.perspectiveCamera
           .set({ position: [0, ROOM_CAMERA.position[1] * ZOOM, ROOM_CAMERA.position[2] * ZOOM], rotation: [-0.4, 0, 0], fov: ROOM_CAMERA.fov, near: 0.5, far: 80 })
           .onMount(Orbit({ dist: ROOM_CAMERA.position[2] * ZOOM, height: ROOM_CAMERA.position[1] * ZOOM, lookY: 1.3 }))
