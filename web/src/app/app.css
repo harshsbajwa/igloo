@@ -216,3 +216,5 @@ input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px 
   .landing h1 { font-size: 48px; }
   .l-row { grid-template-columns: 1fr 1fr; gap: 64px; } .l-flip .l-copy { order: 2; }
 }
+.landing .copybox .btn { color: #eaf2fa; border-color: #4a6f96; background: transparent; }
+.landing .copybox .btn:hover { border-color: #8fb3d9; }
