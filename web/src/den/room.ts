@@ -134,7 +134,7 @@ function buildRoom() {
   room.add(door)
   const outside = material("snow-ground-outside", { color: "#92acc9" })
   outside.map!.repeat.set(2, 1)
-  mesh(door, new T.PlaneGeometry(4.8, 4.3).rotateX(-Math.PI / 2), outside, 0, -0.015, 1.9)
+  mesh(door, new T.PlaneGeometry(2.6, 1.7).rotateX(-Math.PI / 2), outside, 0, -0.015, 1.1)
 
   // Individually dressed voussoirs extend back through the wall into a tunnel.
   const ice = ["#c6ddec", "#d6e6ef", "#cbdfe9"].map(color => new T.MeshStandardMaterial({ color, roughness: 1 }))

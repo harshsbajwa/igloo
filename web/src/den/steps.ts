@@ -65,10 +65,9 @@ export const petPose = (status: DenPet["status"], t: number, walking = false, no
   const p: Pose = { y: 0, sx: 1, sy: 1, rz: 0, jx: 0, jz: 0 }
   switch (status) {
     case "asleep": {
-      const b = Math.sin(t * 1.1)
-      p.sx = 1.12 + b * 0.025
-      p.sy = 0.72 - b * 0.04
-      p.rz = 0.22
+      // breathing only: at most +-4% on a 3s period, a gentle tilt, never flattened
+      p.sy = 1 + 0.04 * Math.sin((t * Math.PI * 2) / 3)
+      p.rz = 0.1
       break
     }
     case "working": {
@@ -115,7 +114,11 @@ const easeOutBack = (x: number) => {
 }
 
 const DOOR = DOOR_POSITION
-const OUTSIDE = DOOR_POSITION.clone().add(new THREE.Vector3(Math.sin(DOOR_ANGLE), 0, Math.cos(DOOR_ANGLE)).multiplyScalar(3))
+const OUTSIDE = DOOR_POSITION.clone().add(new THREE.Vector3(Math.sin(DOOR_ANGLE), 0, Math.cos(DOOR_ANGLE)).multiplyScalar(2.2))
+
+/** Character sprites ignore scene lighting, keep SVG colours, and cut hard edges so they never sort-flicker. */
+const charMaterial = (map?: THREE.Texture) =>
+  new THREE.SpriteMaterial({ ...(map ? { map } : {}), transparent: true, alphaTest: 0.5, depthWrite: true, toneMapped: false })
 
 const BUBBLE_MS = 5000
 
@@ -130,9 +133,11 @@ export const PetLife = FrameLoop.step(
       const phase = rand01(id, 1) * 10
       const body = node.getObjectByName("body") as THREE.Object3D
       const SIZE = 1.5
-      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }))
+      const spr = new THREE.Sprite(charMaterial())
       spr.center.set(0.5, 0.09)
       spr.scale.set(SIZE, SIZE, 1)
+      spr.position.y = 0.03
+      spr.renderOrder = 2
       body.add(spr)
       let lookKey = ""
       let faceDir = 1
@@ -198,6 +203,24 @@ export const PetLife = FrameLoop.step(
       let wasLeaving = false
       let leaveAt = 0
       let gone = false
+      const others2: Array<THREE.Object3D> = []
+      /** The guest spot, or the nearest spot at least 1.25 from every other pet. */
+      const freeSpot = () => {
+        others2.length = 0
+        if (node.parent) for (const c of node.parent.children) if (c !== node && c.name.startsWith("pet-") && c.visible) others2.push(c)
+        const ok = (v: THREE.Vector3) =>
+          Math.hypot(v.x, v.z) < FLOOR_R && v.z > BACK_Z && others2.every((o) => Math.hypot(o.position.x - v.x, o.position.z - v.z) >= 1.25) &&
+          Math.hypot(v.x - FIRE_POSITION.x, v.z - FIRE_POSITION.z) > 1.4
+        if (ok(spot)) return spot
+        for (const r of [1.3, 2.0, 2.7]) {
+          for (let i = 0; i < 10; i++) {
+            const a = (i / 10) * Math.PI * 2
+            const v = new THREE.Vector3(GUEST_SPOT.x + Math.cos(a) * r, 0, GUEST_SPOT.z + Math.sin(a) * r)
+            if (ok(v)) return v
+          }
+        }
+        return spot
+      }
       const hostWorking = () => {
         if (!node.parent) return false
         for (const c of node.parent.children) if (c !== node && c.userData.guest !== true && c.userData.status === "working") return true
@@ -235,8 +258,10 @@ export const PetLife = FrameLoop.step(
       const eggHue = first.appearance.hue ?? hash(id) % 360
       const shards: Array<{ m: THREE.Sprite; v: THREE.Vector3; spin: number }> = []
       if (hatching) {
-        egg = new THREE.Sprite(new THREE.SpriteMaterial({ map: eggTexture(eggHue, false), transparent: true, depthWrite: false }))
+        egg = new THREE.Sprite(charMaterial(eggTexture(eggHue, false)))
         egg.center.set(0.5, 0.09)
+        egg.position.y = 0.03
+        egg.renderOrder = 2
         egg.scale.set(1.25, 1.25, 1)
         egg.raycast = () => {}
         node.add(egg)
@@ -332,6 +357,7 @@ export const PetLife = FrameLoop.step(
             heading = lerpAngle(heading, 0, Math.min(1, dt * 6))
             waveRz = Math.sin(t * 16) * 0.28
           } else if (path.length) {
+            if (path.length === 1 && !wasLeaving) path[0] = freeSpot()
             const wp = path[0]!
             const dx = wp.x - node.position.x
             const dz = wp.z - node.position.z
@@ -424,11 +450,11 @@ export const PetLife = FrameLoop.step(
             const dx = node.position.x - o.position.x
             const dz = node.position.z - o.position.z
             const d = Math.hypot(dx, dz)
-            if (d < 1.0 && d > 0.001 && status === "idle" && !isGuest) {
-              const push = (1 - d) * 1.5 * dt
+            if (d < 1.2 && d > 0.001 && status === "idle" && !isGuest) {
+              const push = (1.2 - d) * 1.8 * dt
               node.position.x += (dx / d) * push
               node.position.z += (dz / d) * push
-              if (d < 0.7) target = null
+              if (d < 0.9) target = null
             }
           }
         }
@@ -708,9 +734,11 @@ export const HumanLife = FrameLoop.step(
       let leaveAt = -1
       let name = first.name
 
-      const hspr = new THREE.Sprite(new THREE.SpriteMaterial({ map: penguinTexture({ hue: first.hue }), transparent: true, depthWrite: false }))
+      const hspr = new THREE.Sprite(charMaterial(penguinTexture({ hue: first.hue })))
       hspr.center.set(0.5, 0.06)
       hspr.scale.set(1.2, 1.6, 1)
+      hspr.position.y = 0.03
+      hspr.renderOrder = 2
       body.add(hspr)
 
       const nameTag = makeSprite(nameTagTexture(first.name), 1.3, 0.325)

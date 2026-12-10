@@ -69,9 +69,9 @@ export const Den = Three.component({
         .onMount(PetLife({ pet, bubbles: bubbles.filter((b) => b.agentId === pet.id), leaving, showName: lit }))
         .children(
           // soft contact shadow
-          h.mesh.set({ position: [0, 0.012, 0], rotation: [-Math.PI / 2, 0, 0] }).children(
+          h.mesh.set({ position: [0, 0.005, 0], rotation: [-Math.PI / 2, 0, 0], renderOrder: 1 }).children(
             h.planeGeometry.args(1.5, 1.5),
-            h.meshBasicMaterial.set({ map: shadowTexture(), transparent: true, depthWrite: false })
+            h.meshBasicMaterial.set({ map: shadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, toneMapped: false })
           ),
           // selection ring
           h.mesh.set({ position: [0, 0.02, 0], rotation: [-Math.PI / 2, 0, 0], visible: selected === pet.id }).children(
@@ -89,9 +89,9 @@ export const Den = Three.component({
         .set({ name: `human-${hu.id}` })
         .onMount(HumanLife({ human: hu, leaving }))
         .children(
-          h.mesh.set({ position: [0, 0.012, 0], rotation: [-Math.PI / 2, 0, 0] }).children(
+          h.mesh.set({ position: [0, 0.005, 0], rotation: [-Math.PI / 2, 0, 0], renderOrder: 1 }).children(
             h.planeGeometry.args(1.5, 1.5),
-            h.meshBasicMaterial.set({ map: shadowTexture(), transparent: true, depthWrite: false })
+            h.meshBasicMaterial.set({ map: shadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, toneMapped: false })
           ),
           h.mesh.set({ position: [0, 0.02, 0], rotation: [-Math.PI / 2, 0, 0], visible: hu.isMe }).children(
             h.ringGeometry.args(0.6, 0.7, 24),
