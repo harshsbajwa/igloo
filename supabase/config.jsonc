@@ -379,6 +379,12 @@
     // `discord`, `facebook`, `github`, `gitlab`, `google`, `keycloak`, `linkedin_oidc`, `notion`, `twitch`,
     // `twitter`, `x`, `slack_oidc`, `spotify`, `workos`, `zoom`.
     "external": {
+      "github": {
+        "enabled": true,
+        "client_id": "env(SUPABASE_AUTH_EXTERNAL_GITHUB_CLIENT_ID)",
+        "secret": "env(SUPABASE_AUTH_EXTERNAL_GITHUB_SECRET)",
+        "redirect_uri": ""
+      },
       "apple": {
         "enabled": false,
         "client_id": "",
