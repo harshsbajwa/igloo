@@ -6,7 +6,7 @@ import { AppMessage } from "./model.ts"
 /** One generic Command over the data layer: every op reports back as `Returned`. */
 export const Call = Command.make(
   "Call",
-  { args: { op: Schema.String, args: Schema.Any } },
+  { args: { op: Schema.String, args: Schema.Unknown } },
   ({ op, args }) =>
     Effect.promise(() => callOp(op, args)).pipe(
       Effect.map((r) => AppMessage.Returned({ op, ok: r.ok, data: r.data, error: r.error, args }))

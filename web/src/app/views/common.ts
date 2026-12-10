@@ -89,7 +89,7 @@ export const TopBar = (h: H, m: AppModel) => {
   return h.header.class("topbar").children(
     h.a.class("brand").attr("href", "/").children(h.span.class("brand-mark"), h.span("igloo")),
     h.div.class("switcher").children(
-      h.button.class("btn btn-soft").attr("aria-expanded", String(m.menuOpen)).on("click", AppMessage.ToggledMenu())
+      h.button.class("btn btn-soft").attr("aria-expanded", m.menuOpen ? "true" : "false").on("click", AppMessage.ToggledMenu())
         .children(org ? org.name : "Pick an igloo", " ▾"),
       m.menuOpen && h.div.class("menu").children(
         orgs.map((o) =>

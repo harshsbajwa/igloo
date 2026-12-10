@@ -3,7 +3,7 @@ import { supabase } from "./supabase.ts"
 import type { Appearance } from "./types.ts"
 
 type Args = Record<string, any>
-const must = <T>(r: { data: T; error: { message: string; code?: string } | null }): T => {
+const must = (r: { data: any; error: { message: string; code?: string | undefined } | null }): any => {
   if (r.error) throw Object.assign(new Error(r.error.message), { code: r.error.code })
   return r.data
 }

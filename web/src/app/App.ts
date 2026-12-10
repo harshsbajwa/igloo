@@ -1,4 +1,4 @@
-import { Command, Head, Router, Subscription } from "@effect/ui"
+import { Command, Head, Router, Subscription, type View } from "@effect/ui"
 import { Html, HtmlHead } from "@effect/ui/html"
 import { Schema, Stream } from "effect"
 import { genomeFromId } from "../data/api.ts"
@@ -251,7 +251,7 @@ export const App = Html.component({
   head: () => [Head.titleTemplate((t) => `${t} · igloo`), HtmlHead.lang("en")],
   view: (h, model) => {
     const route = model.route
-    const shell = (body: ReturnType<typeof homeView>) =>
+    const shell = <C extends View.Children<AppMessage>>(body: C) =>
       h.div.class("shell").children(
         body,
         (model.notice !== null || model.error !== null) &&
@@ -261,14 +261,14 @@ export const App = Html.component({
           )
       )
     if (!model.auth.ready) return h.div.class("splash").children(h.div.class("splash-egg"), h.p("Warming up the igloo…"))
-    if (model.auth.userId === null) return shell(signInView(h, model))
-    return shell(AppRoute.match(route, {
+    if (model.auth.userId === null) return shell([signInView(h, model)])
+    return shell([AppRoute.match(route, {
       Index: () => homeView(h, model),
       Consent: () => consentView(h, model),
       Settings: () => settingsView(h, model),
       Invite: (r) => inviteView(h, model, r.params.token),
       NotFound: () => homeView(h, model)
-    }))
+    })])
   }
 })
 void Command
