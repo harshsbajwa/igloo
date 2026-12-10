@@ -6,6 +6,12 @@ import { PALETTE } from "./palette.ts"
 import type { DenBubble, DenHandoff, DenHuman, DenPet } from "./schema.ts"
 import {
   bubbleTexture,
+  eggTexture,
+  flameTexture,
+  penguinTexture,
+  petTexture,
+  setLabel,
+  shardTexture,
   dropTexture,
   gearTexture,
   hash,
@@ -83,8 +89,8 @@ export const petPose = (status: DenPet["status"], t: number, walking = false, no
       p.sy = 1 + b * 0.03
       p.sx = 1 - b * 0.02
       if (walking) {
-        p.y = Math.abs(Math.sin(t * 7)) * 0.08
-        p.rz = Math.sin(t * 7) * 0.1
+        p.y = Math.abs(Math.sin(t * 6)) * 0.14
+        p.rz = Math.sin(t * 6) * 0.05
       }
     }
   }
@@ -107,28 +113,6 @@ const easeOutBack = (x: number) => {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2)
 }
 
-const makeEgg = (hue: number) => {
-  const g = new THREE.IcosahedronGeometry(0.5, 1).toNonIndexed()
-  const pos = g.attributes.position as THREE.BufferAttribute
-  const cols = new Float32Array(pos.count * 3)
-  const base = new THREE.Color("#fff3df")
-  const speck = new THREE.Color().setHSL(hue / 360, 0.65, 0.55)
-  for (let i = 0; i < pos.count; i += 3) {
-    const c = rand01(`egg${hue}`, i) < 0.28 ? speck : base
-    for (let k = 0; k < 3; k++) {
-      cols[(i + k) * 3] = c.r
-      cols[(i + k) * 3 + 1] = c.g
-      cols[(i + k) * 3 + 2] = c.b
-    }
-  }
-  g.setAttribute("color", new THREE.BufferAttribute(cols, 3))
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6 }))
-  m.scale.set(0.9, 1.2, 0.9)
-  m.position.y = 0.6
-  m.raycast = () => {}
-  return m
-}
-
 export const DOOR = new THREE.Vector3(6.15, 0, -1.0)
 export const OUTSIDE = new THREE.Vector3(8.6, 0, -1.5)
 const GUEST_SPOT = new THREE.Vector3(1.9, 0, 1.3)
@@ -145,6 +129,24 @@ export const PetLife = FrameLoop.step(
       const id = first.id
       const phase = rand01(id, 1) * 10
       const body = node.getObjectByName("body") as THREE.Object3D
+      const SIZE = 1.5
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false }))
+      spr.center.set(0.5, 0.09)
+      spr.scale.set(SIZE, SIZE, 1)
+      body.add(spr)
+      let lookKey = ""
+      let faceDir = 1
+      const setLook = (p: DenPet) => {
+        const look: { hue?: number | undefined; hat?: string | undefined; eyes?: string | undefined; accessory?: string | undefined } = { ...p.appearance }
+        if (p.status === "asleep") look.eyes = "sleepy"
+        const k = JSON.stringify(look)
+        if (k !== lookKey) {
+          lookKey = k
+          spr.material.map = petTexture(look)
+          spr.material.needsUpdate = true
+        }
+      }
+      setLook(first)
       const now = performance.now()
       if (firstSetupAt < 0) firstSetupAt = now
       const hatching = !first.visitor && !knownIds.has(id) && now - firstSetupAt > INITIAL_WINDOW_MS
@@ -171,18 +173,20 @@ export const PetLife = FrameLoop.step(
       mail.position.set(0.62, 1.2, 0.1)
       let mailCount = 1
       const gear = makeSprite(gearTexture(), 0.42, 0.42)
-      gear.position.set(-0.55, 1.35, 0)
+      gear.position.set(-0.6, 1.2, 0)
       const drop = makeSprite(dropTexture(), 0.22, 0.22)
       const zs = [0, 1, 2].map(() => makeSprite(zTexture(), 0.3, 0.3))
       const bubble = makeSprite(bubbleTexture("chat", "", false), 2.3, 0.72)
-      bubble.position.set(0, 2.35, 0)
+      bubble.center.set(0.5, 0)
+      bubble.position.set(0, 1.7, 0)
       const cloud = makeSprite(bubbleTexture("thought", "", true), 2.3, 0.72)
-      cloud.position.set(0, 2.35, 0)
+      cloud.center.set(0.5, 0)
+      cloud.position.set(0, 1.7, 0)
       let cloudKey = ""
       node.add(nameTag, mail, gear, drop, bubble, cloud, ...zs)
 
       // guest state
-      const sign = makeSprite(signTexture(first.visitor ? `from ${first.visitor.fromIgloo}` : ""), 1.5, 0.3)
+      const sign = makeSprite(signTexture(first.visitor ? `from ${truncate(first.visitor.fromIgloo, 22)}` : ""), 1.5, 0.3)
       sign.position.set(0, 1.78, 0)
       sign.visible = isGuest
       node.add(sign)
@@ -224,10 +228,15 @@ export const PetLife = FrameLoop.step(
 
       // hatching: egg -> wobble -> crack -> pop
       let hatchStart = -1
-      let egg: THREE.Mesh | null = null
-      const shards: Array<{ m: THREE.Mesh; v: THREE.Vector3; spin: THREE.Vector3 }> = []
+      let egg: THREE.Sprite | null = null
+      let cracked = false
+      const eggHue = first.appearance.hue ?? hash(id) % 360
+      const shards: Array<{ m: THREE.Sprite; v: THREE.Vector3; spin: number }> = []
       if (hatching) {
-        egg = makeEgg(first.appearance.hue ?? hash(id) % 360)
+        egg = new THREE.Sprite(new THREE.SpriteMaterial({ map: eggTexture(eggHue, false), transparent: true, depthWrite: false }))
+        egg.center.set(0.5, 0.09)
+        egg.scale.set(1.25, 1.25, 1)
+        egg.raycast = () => {}
         node.add(egg)
         body.visible = false
         nameTag.visible = false
@@ -244,25 +253,27 @@ export const PetLife = FrameLoop.step(
           const h = t - hatchStart
           if (egg) {
             const w = Math.min(1, h / HATCH_WOBBLE)
-            egg.rotation.z = Math.sin(h * (10 + w * 14)) * (0.05 + w * 0.28)
-            egg.rotation.x = Math.sin(h * 13) * w * 0.08
-            egg.position.y = 0.6 + Math.abs(Math.sin(h * 14)) * w * 0.05
+            egg.material.rotation = Math.sin(h * (10 + w * 14)) * (0.05 + w * 0.28)
+            egg.position.y = Math.abs(Math.sin(h * 14)) * w * 0.05
+            if (!cracked && h > HATCH_WOBBLE * 0.65) {
+              cracked = true
+              egg.material.map = eggTexture(eggHue, true)
+              egg.material.needsUpdate = true
+            }
             if (h >= HATCH_WOBBLE) {
               node.remove(egg)
-              egg.geometry.dispose()
-              ;(egg.material as THREE.Material).dispose()
+              egg.material.dispose()
               egg = null
-              const shardGeo = new THREE.TetrahedronGeometry(0.13, 0)
               for (let i = 0; i < 9; i++) {
-                const m = new THREE.Mesh(shardGeo, new THREE.MeshStandardMaterial({ color: "#fff3df", flatShading: true, transparent: true }))
+                const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: shardTexture(), transparent: true, depthWrite: false }))
                 const a = (i / 9) * Math.PI * 2 + Math.random() * 0.5
-                m.position.set(0, 0.6, 0)
+                m.scale.set(0.2, 0.2, 1)
+                m.position.set(0, 0.5, 0)
                 m.raycast = () => {}
                 node.add(m)
-                shards.push({ m, v: new THREE.Vector3(Math.cos(a) * 1.8, 2.6 + Math.random() * 1.6, Math.sin(a) * 1.8), spin: new THREE.Vector3(Math.random() * 12, Math.random() * 12, Math.random() * 12) })
+                shards.push({ m, v: new THREE.Vector3(Math.cos(a) * 1.6, 2.6 + Math.random() * 1.6, Math.sin(a) * 1.2), spin: (Math.random() - 0.5) * 16 })
               }
               body.visible = true
-              nameTag.visible = true
             }
           }
           if (!egg) {
@@ -271,17 +282,16 @@ export const PetLife = FrameLoop.step(
               const sh = shards[i]!
               sh.v.y -= 9 * dt
               sh.m.position.addScaledVector(sh.v, dt)
-              sh.m.rotation.x += sh.spin.x * dt
-              sh.m.rotation.y += sh.spin.y * dt
+              sh.m.material.rotation += sh.spin * dt
               if (sh.m.position.y < 0.06) {
                 sh.m.position.y = 0.06
                 sh.v.set(0, 0, 0)
-                sh.spin.set(0, 0, 0)
+                sh.spin = 0
               }
-              ;(sh.m.material as THREE.MeshStandardMaterial).opacity = Math.max(0, Math.min(1, (1.6 - u) * 2))
+              sh.m.material.opacity = Math.max(0, Math.min(1, (1.6 - u) * 2))
               if (u > 1.6) {
                 node.remove(sh.m)
-                ;(sh.m.material as THREE.Material).dispose()
+                sh.m.material.dispose()
                 shards.splice(i, 1)
               }
             }
@@ -302,6 +312,7 @@ export const PetLife = FrameLoop.step(
         // --- movement
         let walking = false
         let waveRz = 0
+        const px0 = node.position.x
         node.userData.status = status
         node.userData.guest = isGuest
         node.userData.arrived = guestArrived && !wasLeaving
@@ -312,7 +323,7 @@ export const PetLife = FrameLoop.step(
             leaveAt = t
             path = [DOOR.clone(), OUTSIDE.clone().add(new THREE.Vector3(0.5, 0, -0.2))]
             bubbleAt = t
-            bubble.material.map = bubbleTexture("chat", "bye!", false)
+            setLabel(bubble, bubbleTexture("chat", "bye!", false))
           }
           if (wasLeaving && t - leaveAt < 1.3) {
             heading = lerpAngle(heading, 0, Math.min(1, dt * 6))
@@ -332,7 +343,7 @@ export const PetLife = FrameLoop.step(
                   guestArrived = true
                   if (hostWorking() && first.visitor) {
                     bubbleAt = t
-                    bubble.material.map = bubbleTexture("chat", "Asking: " + truncate(first.visitor.taskTitle, 22), false)
+                    setLabel(bubble, bubbleTexture("chat", "Asking: " + truncate(first.visitor.taskTitle, 44), false))
                   }
                 }
               }
@@ -416,19 +427,23 @@ export const PetLife = FrameLoop.step(
           sy *= sz * wob
           sx *= sz / Math.sqrt(wob)
         }
+        const mdx = node.position.x - px0
+        if (Math.abs(mdx) > 1e-4) faceDir = mdx > 0 ? 1 : -1
+        setLook(pet)
         body.position.set(jx, y, jz)
         body.scale.set(sx, sy, sx)
-        body.rotation.set(0, heading, rz)
+        spr.material.rotation = rz
+        spr.scale.set(SIZE * faceDir, SIZE, 1)
 
         // --- sprites
         if (pet.name !== nameKey) {
           nameKey = pet.name
-          nameTag.material.map = nameTagTexture(pet.name)
+          setLabel(nameTag, nameTagTexture(pet.name))
         }
-        nameTag.position.y = status === "asleep" ? 0.95 : 1.4
+        nameTag.position.y = status === "asleep" ? 0.95 : 1.5
         nameTag.visible = args().showName === true && !egg
         nameTag.position.x = 0
-        sign.position.y = nameTag.position.y + 0.33
+        sign.position.y = nameTag.visible ? nameTag.position.y + 0.3 : status === "asleep" ? 0.85 : 1.42
 
         mail.visible = pet.unread > 0
         if (mail.visible) {
@@ -443,7 +458,7 @@ export const PetLife = FrameLoop.step(
         gear.visible = status === "working"
         if (gear.visible) {
           gear.material.rotation = t * 2.2
-          gear.position.y = 1.4 + Math.sin(t * 4) * 0.03
+          gear.position.y = 1.2 + Math.sin(t * 4) * 0.03
         }
 
         drop.visible = status === "blocked"
@@ -477,8 +492,8 @@ export const PetLife = FrameLoop.step(
         if (fresh) {
           bubbleAt = t
           const kind = fresh.kind
-          const text = kind === "wake" ? "wake up!" : truncate(fresh.text, 70)
-          bubble.material.map = bubbleTexture(kind, text, false)
+          const text = kind === "wake" ? "wake up!" : truncate(fresh.text, 60)
+          setLabel(bubble, bubbleTexture(kind, text, false))
         }
         const age = (t - bubbleAt) * 1000
         const showBubble = age < BUBBLE_MS
@@ -488,20 +503,21 @@ export const PetLife = FrameLoop.step(
           const out = Math.min(1, (BUBBLE_MS - age) / 400)
           bubble.material.opacity = Math.min(pop, out)
           const k = 0.6 + 0.4 * pop
-          bubble.scale.set(2.3 * k, 0.72 * k, 1)
-          bubble.position.y = (status === "asleep" ? 1.5 : 2.3) + Math.sin(t * 2) * 0.03
+          const bt = bubble.material.map!.userData
+          bubble.scale.set(bt.ww * k, bt.wh * k, 1)
+          bubble.position.y = (status === "asleep" ? 1.1 : isGuest ? 1.95 : 1.7) + Math.sin(t * 2) * 0.02
         }
 
         // thought cloud: what the agent is working on
-        const act = pet.activity && pet.status === "working" ? truncate(pet.activity, 28) : ""
+        const act = pet.activity && pet.status === "working" ? truncate(pet.activity, 44) : ""
         const key = act
         if (key !== cloudKey) {
           cloudKey = key
-          if (act) cloud.material.map = bubbleTexture("thought", act, true)
+          if (act) setLabel(cloud, bubbleTexture("thought", act, true))
         }
         cloud.visible = !!act && !showBubble
         if (cloud.visible) {
-          cloud.position.y = 2.3 + Math.sin(t * 1.6 + phase) * 0.05
+          cloud.position.y = 1.7 + Math.sin(t * 1.6 + phase) * 0.03
           cloud.material.opacity = 1
         }
       }
@@ -630,27 +646,28 @@ export const IceBlocks = FrameLoop.step(
     })
 )
 
-/** Campfire / lamp flicker. */
+/** Campfire: an illustrated flame sprite with a gentle scale flicker, and the warm key light. */
 export const Flicker = FrameLoop.step(
   "Flicker",
   { args: { base: Schema.Number } },
   (node: THREE.Object3D, args) =>
     Effect.sync(() => {
       const light = node.getObjectByName("glow") as THREE.PointLight | undefined
-      const flames = node.getObjectByName("flames")
+      const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTexture(), transparent: true, depthWrite: false }))
+      flame.center.set(0.5, 0.05)
+      flame.position.set(0, 0.12, 0)
+      flame.raycast = () => {}
+      node.add(flame)
       return (frame) => {
         const t = frame.elapsed
-        const f = 0.92 + Math.sin(t * 5) * 0.04 + Math.sin(t * 8.3) * 0.03
+        const f = 0.94 + Math.sin(t * 5) * 0.04 + Math.sin(t * 8.3) * 0.03
         if (light) light.intensity = args().base * f
-        if (flames) {
-          flames.scale.set(1 + Math.sin(t * 9) * 0.06, f * 1.1, 1 + Math.cos(t * 8) * 0.06)
-          flames.rotation.y = t * 0.8
-        }
+        flame.scale.set(0.8 * (2 - f), 1.2 * f, 1)
       }
     })
 )
 
-/** A signed-in human: a penguin-ish waddler that walks to its target, pops in at the door, fades out when removed. */
+/** A signed-in human: a penguin sprite that walks to its target, pops in at the door, fades out when removed. */
 export const HumanLife = FrameLoop.step(
   "HumanLife",
   { args: { human: Schema.Any, leaving: Schema.Any } },
@@ -662,33 +679,25 @@ export const HumanLife = FrameLoop.step(
       node.position.copy(DOOR).multiplyScalar(0.92)
       node.position.y = 0
       node.userData.human = true
-      let heading = Math.atan2(-node.position.x, -node.position.z)
       let still = 0
+      let hface = 1
       const born = { t: -1 }
       let leaveAt = -1
       let name = first.name
 
+      const hspr = new THREE.Sprite(new THREE.SpriteMaterial({ map: penguinTexture({ hue: first.hue }), transparent: true, depthWrite: false }))
+      hspr.center.set(0.5, 0.06)
+      hspr.scale.set(1.2, 1.6, 1)
+      body.add(hspr)
+
       const nameTag = makeSprite(nameTagTexture(first.name), 1.3, 0.325)
-      nameTag.position.set(0, 2.0, 0)
+      nameTag.position.set(0, 1.85, 0)
       node.add(nameTag)
       const flag = makeSprite(signTexture("visiting"), 0.9, 0.18)
-      flag.position.set(0, 1.78, 0)
+      flag.position.set(0, 2.1, 0)
       flag.visible = first.guest
       node.add(flag)
 
-      type M = THREE.Material & { opacity: number; transparent: boolean }
-      let mats: Array<{ m: M; base: number }> | null = null
-      const collect = () => {
-        const out: Array<{ m: M; base: number }> = []
-        node.traverse((o) => {
-          const m = (o as THREE.Mesh).material as M | undefined
-          if (m && "opacity" in m && !(o instanceof THREE.Sprite)) out.push({ m, base: m.opacity })
-        })
-        for (const e of out) e.m.transparent = true
-        return out
-      }
-      const flipL = node.getObjectByName("flipL")
-      const flipR = node.getObjectByName("flipR")
       const target = new THREE.Vector3()
 
       return (frame) => {
@@ -696,10 +705,9 @@ export const HumanLife = FrameLoop.step(
         const t = frame.elapsed
         if (born.t < 0) born.t = t
         const h = args().human as DenHuman
-        if (!mats) mats = collect()
         if (h.name !== name) {
           name = h.name
-          nameTag.material.map = nameTagTexture(h.name)
+          setLabel(nameTag, nameTagTexture(h.name))
         }
         flag.visible = h.guest
 
@@ -714,16 +722,13 @@ export const HumanLife = FrameLoop.step(
           const step = Math.min(d, 1.6 * dt)
           node.position.x += (dx / d) * step
           node.position.z += (dz / d) * step
-          heading = lerpAngle(heading, Math.atan2(dx, dz), Math.min(1, dt * 8))
+          if (Math.abs(dx) > 0.01) hface = dx > 0 ? 1 : -1
           still = 0
-        } else {
-          still += dt
-          if (still > 1.2) heading = lerpAngle(heading, 0, Math.min(1, dt * 2))
-        }
+        } else still += dt
 
         const tt = t * 9 + phase
         const rock = walking ? Math.sin(tt) * 0.13 : 0
-        const bob = walking ? Math.abs(Math.sin(tt)) * 0.06 : Math.sin(t * 2 + phase) * 0.01
+        const bob = walking ? Math.abs(Math.sin(tt)) * 0.06 : 0
         let scale = 1
         let y = bob
         if (age < 0.7) {
@@ -737,18 +742,16 @@ export const HumanLife = FrameLoop.step(
           fade = Math.max(0, 1 - (t - leaveAt) / 0.7)
           if (fade <= 0) node.visible = false
         }
-        for (const e of mats) e.m.opacity = e.base * fade
+        hspr.material.opacity = fade
         nameTag.material.opacity = fade
         flag.material.opacity = fade
 
         body.position.set(0, y, 0)
-        body.rotation.set(0, heading, rock)
         body.scale.setScalar(scale * (1 + (walking ? 0 : Math.sin(t * 2 + phase) * 0.015)))
-        const sw = walking ? Math.sin(tt) * 0.7 : Math.sin(t * 1.5 + phase) * 0.05
-        if (flipL) flipL.rotation.z = 0.35 + sw
-        if (flipR) flipR.rotation.z = -0.35 + sw
-        nameTag.position.y = 2.0 * scale
-        flag.position.y = nameTag.position.y + 0.3
+        hspr.material.rotation = rock
+        hspr.scale.set(1.2 * hface, 1.6, 1)
+        nameTag.position.y = 1.85 * scale
+        flag.position.y = nameTag.position.y + 0.28
       }
     })
 )
