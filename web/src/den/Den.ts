@@ -3,8 +3,9 @@ import * as ThreeCanvas from "@effect/ui-three/ThreeCanvas"
 import * as THREE from "three"
 import { DenEvents, DenMessage, DenModel, DenProps } from "./schema.ts"
 import type { DenHuman, DenPet } from "./schema.ts"
-import { Handoffs, HumanLife, Orbit, PetLife } from "./steps.ts"
-import { FLOOR_RADIUS, ROOM_CAMERA, SHELF_SLOTS, roomView } from "./room.ts"
+import { Handoffs, HumanLife, Orbit, PetLife, constrain } from "./steps.ts"
+import { Layout } from "./layout.ts"
+import { ROOM_CAMERA, SHELF_SLOTS, roomView, shelfRows } from "./room.ts"
 import { hash, shadowTexture } from "./sprites.ts"
 import { PALETTE, snapHue } from "./palette.ts"
 
@@ -12,7 +13,7 @@ export * from "./schema.ts"
 
 const MAX_MEMORIES = 40
 /** Pull the room camera back so the whole floor fits beside the 380px panel. */
-const ZOOM = 1.22
+const ZOOM = 1.0
 
 const petHue = (pet: DenPet) => snapHue(pet.appearance.hue, hash(pet.id))
 
@@ -75,8 +76,8 @@ export const Den = Three.component({
           ),
           // selection ring
           h.mesh.set({ position: [0, 0.02, 0], rotation: [-Math.PI / 2, 0, 0], visible: selected === pet.id }).children(
-            h.ringGeometry.args(0.62, 0.72, 24),
-            h.meshBasicMaterial.set({ color: PALETTE.paper, transparent: true, opacity: 0.9 })
+            h.ringGeometry.args(0.64, 0.7, 48),
+            h.meshBasicMaterial.set({ color: PALETTE.fire, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false })
           ),
           // the sprite is added by PetLife
           h.group.set({ name: "body" })
@@ -94,8 +95,8 @@ export const Den = Three.component({
             h.meshBasicMaterial.set({ map: shadowTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, toneMapped: false })
           ),
           h.mesh.set({ position: [0, 0.02, 0], rotation: [-Math.PI / 2, 0, 0], visible: hu.isMe }).children(
-            h.ringGeometry.args(0.6, 0.7, 24),
-            h.meshBasicMaterial.set({ color: PALETTE.fire, transparent: true, opacity: 0.9, depthWrite: false })
+            h.ringGeometry.args(0.64, 0.7, 48),
+            h.meshBasicMaterial.set({ color: PALETTE.fire, transparent: true, opacity: 0.95, depthWrite: false, toneMapped: false })
           ),
           h.group.set({ name: "body" })
         )
@@ -104,7 +105,7 @@ export const Den = Three.component({
     const shown = memories.slice(0, MAX_MEMORIES)
     const snowballs = shown.map((m, i) => {
       const w = Math.max(0, Math.min(1, m.warmth))
-      const r = 0.09 + 0.12 * Math.sqrt(w)
+      const r = 0.1 + 0.125 * Math.sqrt(w)
       const slot = SHELF_SLOTS[i]!
       const melting = w < 0.25
       return h.group.key(m.id).set({ name: `mem-${m.id}` }).children(
@@ -131,23 +132,20 @@ export const Den = Three.component({
       )
     })
 
+    const rows = shelfRows(shown.length)
+    Layout.rows = rows
     return h.group
       .onMount(Handoffs({ handoffs }))
       .children(
-        roomView(h, (p: Three.PointerPayload) => {
-          let x = p.hit.point.x
-          let z = Math.max(-3.4, p.hit.point.z)
-          const r = Math.hypot(x, z)
-          const max = FLOOR_RADIUS - 1.7
-          if (r > max) {
-            x *= max / r
-            z *= max / r
-          }
-          return DenMessage.ClickedFloor({ x, z })
+        roomView(h, rows, (p: Three.PointerPayload) => {
+          // walk targets are kept out of the fire, the door and the shelf area
+          const t = new THREE.Vector3(p.hit.point.x, 0, p.hit.point.z)
+          constrain(t)
+          return DenMessage.ClickedFloor({ x: t.x, z: t.z })
         }),
         h.perspectiveCamera
           .set({ position: [0, ROOM_CAMERA.position[1] * ZOOM, ROOM_CAMERA.position[2] * ZOOM], rotation: [-0.4, 0, 0], fov: ROOM_CAMERA.fov, near: 0.5, far: 80 })
-          .onMount(Orbit({ dist: ROOM_CAMERA.position[2] * ZOOM, height: ROOM_CAMERA.position[1] * ZOOM, lookY: ROOM_CAMERA.target[1] }))
+          .onMount(Orbit({ dist: ROOM_CAMERA.position[2] * ZOOM, height: ROOM_CAMERA.position[1] * ZOOM, lookY: 1.3 }))
           .makeDefault(),
         ...snowballs,
 

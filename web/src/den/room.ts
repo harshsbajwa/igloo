@@ -14,7 +14,7 @@
  */
 import * as FrameLoop from "@effect/ui-three/FrameLoop"
 import type * as Three from "@effect/ui-three/Three"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import * as T from "three"
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js"
 export { SCENE_BG } from "./palette.ts"
@@ -29,10 +29,18 @@ export const GUEST_SPOT = new T.Vector3(1.9, 0, 1.3)
 export const ROOM_CAMERA = { position: [0, 5.4, 12.6], target: [0, 0.72, -0.25], fov: 41 } as const
 
 const shelfZ = -5.05
-const shelfLevels = [0.52, 1.15, 1.78, 2.41]
+/** The bottom board rests on the floor; rows are added only as memories need them. */
+const shelfLevels = [0.14, 0.77, 1.4, 2.03, 2.66]
+export const SHELF_PER_ROW = 8
+export const SHELF_HALF_W = 2.2
+export const SHELF_Z = shelfZ
 export const SHELF_SLOTS = shelfLevels.flatMap(y =>
-  Array.from({ length: 10 }, (_, i) => new T.Vector3((i - 4.5) * 0.49, y, shelfZ))
+  Array.from({ length: SHELF_PER_ROW }, (_, i) => new T.Vector3((i - (SHELF_PER_ROW - 1) / 2) * 0.49, y, shelfZ))
 )
+/** Rows needed for n memories (at least one). */
+export const shelfRows = (n: number) => Math.max(1, Math.min(shelfLevels.length, Math.ceil(n / SHELF_PER_ROW)))
+/** World height of the shelf's top for that many rows. */
+export const shelfTop = (rows: number) => shelfLevels[rows - 1]! + 0.32
 
 const tau = Math.PI * 2
 const archRadius = 1.05
@@ -154,23 +162,20 @@ function buildRoom() {
   }
 
   const oak = material("wood")
-  const plank = new RoundedBoxGeometry(5.32, 0.14, 0.65, 2, 0.045)
-  for (const y of shelfLevels) mesh(room, plank, oak, 0, y - 0.07, shelfZ)
-  // Shallow turned cups mark the resting places even before memories arrive.
-  const cupProfile = [[0, 0.003], [0.095, 0.003], [0.13, 0.02], [0.143, 0.018], [0.151, 0]]
-  const cups = new T.InstancedMesh(
-    new T.LatheGeometry(cupProfile.reverse().map(([r, y]) => new T.Vector2(r, y)), 24),
-    new T.MeshStandardMaterial({ color: "#ab7952", roughness: 1 }),
-    SHELF_SLOTS.length
-  )
-  const placement = new T.Matrix4()
-  SHELF_SLOTS.forEach(({ x, y, z }, i) => cups.setMatrixAt(i, placement.makeTranslation(x, y, z)))
-  room.add(cups)
-  const side = new RoundedBoxGeometry(2.69, 0.16, 0.6, 3, 0.055).rotateZ(Math.PI / 2)
-  for (const x of [-2.57, 2.57]) mesh(room, side, oak, x, 1.33, shelfZ)
-  // A narrow back rail keeps each row of snowballs on its board.
-  const rail = new RoundedBoxGeometry(5.05, 0.14, 0.07, 2, 0.022)
-  for (const y of shelfLevels) mesh(room, rail, oak, 0, y + 0.055, shelfZ - 0.27)
+  const plank = new RoundedBoxGeometry(SHELF_HALF_W * 2 - 0.1, 0.14, 0.65, 2, 0.045)
+  const rail = new RoundedBoxGeometry(SHELF_HALF_W * 2 - 0.35, 0.14, 0.07, 2, 0.022)
+  const shelfRowsGroups = shelfLevels.map((y) => {
+    const row = new T.Group()
+    row.name = "shelf-row"
+    mesh(row, plank, oak, 0, y - 0.07, shelfZ)
+    // A narrow back rail keeps each row of snowballs on its board.
+    mesh(row, rail, oak, 0, y + 0.055, shelfZ - 0.27)
+    room.add(row)
+    return row
+  })
+  // Two uprights that grow with the number of rows.
+  const post = new RoundedBoxGeometry(0.16, 1, 0.6, 3, 0.055)
+  const posts = [-1, 1].map((sd) => mesh(room, post, oak, sd * (SHELF_HALF_W - 0.03), 0.5, shelfZ))
 
   const hearth = new T.Group()
   hearth.position.copy(FIRE_POSITION)
@@ -220,15 +225,30 @@ function buildRoom() {
     for (const t of textures) t.dispose()
     room.removeFromParent()
   }
-  return { room, fire, sprite, dispose }
+  const setRows = (rows: number) => {
+    shelfRowsGroups.forEach((r, i) => (r.visible = i < rows))
+    const top = shelfTop(rows)
+    for (const p of posts) {
+      p.scale.y = top
+      p.position.y = top / 2
+    }
+  }
+  setRows(1)
+  return { room, fire, sprite, setRows, dispose }
 }
 
-const Furnish = FrameLoop.step("IglooRoom", { args: {} }, (node: T.Group) =>
+const Furnish = FrameLoop.step("IglooRoom", { args: { rows: Schema.Number } }, (node: T.Group, args) =>
   Effect.gen(function*() {
-    const { room, fire, sprite, dispose } = buildRoom()
+    const { room, fire, sprite, setRows, dispose } = buildRoom()
     node.add(room)
     yield* Effect.addFinalizer(() => Effect.sync(dispose))
+    let shown = -1
     return ({ elapsed }) => {
+      const rows = args().rows
+      if (rows !== shown) {
+        shown = rows
+        setRows(rows)
+      }
       const pulse = Math.sin(elapsed * 3.8) + 0.5 * Math.sin(elapsed * 6.3 + 1)
       sprite.scale.set(0.83 - pulse * 0.016, 0.99 + pulse * 0.033, 1)
       fire.intensity = 23 + pulse * 0.65
@@ -236,8 +256,8 @@ const Furnish = FrameLoop.step("IglooRoom", { args: {} }, (node: T.Group) =>
   })
 )
 
-export function roomView<M>(h: Pick<Three.H<M>, "group" | "mesh" | "circleGeometry" | "meshBasicMaterial">, onFloorClick?: (hit: Three.PointerPayload) => M) {
-  const room = h.group.key("igloo-room").onMount(Furnish({}))
+export function roomView<M>(h: Pick<Three.H<M>, "group" | "mesh" | "circleGeometry" | "meshBasicMaterial">, rows: number, onFloorClick?: (hit: Three.PointerPayload) => M) {
+  const room = h.group.key("igloo-room").onMount(Furnish({ rows }))
   if (!onFloorClick) return room
   return room.children(h.mesh.key("walkable-floor").set({ rotation: [-Math.PI / 2, 0, 0], position: [0, 0.002, 0] })
     .on("click", onFloorClick)

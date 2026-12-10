@@ -3,6 +3,7 @@ import { ThreeRenderer } from "@effect/ui-three/ThreeRenderer"
 import { Effect, Schema } from "effect"
 import * as THREE from "three"
 import { PALETTE } from "./palette.ts"
+import { Layout, dropLabel, placeLabel, publishActor, rectAt } from "./layout.ts"
 import { DOOR_ANGLE, DOOR_POSITION, FIRE_POSITION, GUEST_SPOT, WALK_RADIUS } from "./room.ts"
 import type { DenBubble, DenHandoff, DenHuman, DenPet } from "./schema.ts"
 import {
@@ -12,6 +13,7 @@ import {
   penguinTexture,
   petTexture,
   setLabel,
+  dotTexture,
   shardTexture,
   dropTexture,
   gearTexture,
@@ -28,26 +30,76 @@ import {
 /** Walkable floor: a disc, minus the shelf area at the back, minus obstacles. */
 const FLOOR_R = WALK_RADIUS
 const BACK_Z = -3.3
-export const OBSTACLES: ReadonlyArray<readonly [number, number, number]> = [
-  [FIRE_POSITION.x, FIRE_POSITION.z, 0.95] // fire
+/** Static obstacles as screen-aware ellipses (x radius, z radius): the fire's flame reads tall from this camera. */
+export const STATICS: ReadonlyArray<{ x: number; z: number; rx: number; rz: number }> = [
+  { x: FIRE_POSITION.x, z: FIRE_POSITION.z, rx: 1.4, rz: 1.6 }
 ]
+const DOOR_STATIC = { x: DOOR_POSITION.x, z: DOOR_POSITION.z, rx: 1.1, rz: 1.1 }
 
-const constrain = (p: THREE.Vector3) => {
+const pushOut = (p: THREE.Vector3, o: { x: number; z: number; rx: number; rz: number }) => {
+  const u = (p.x - o.x) / o.rx
+  const v = (p.z - o.z) / o.rz
+  const d = Math.hypot(u, v)
+  if (d < 1) {
+    const k = 1 / (d || 0.001)
+    p.x = o.x + (u || 0.001) * k * o.rx
+    p.z = o.z + v * k * o.rz
+  }
+}
+
+/** Clamp a point to the walkable floor and out of every static obstacle (fire, door). */
+export const constrain = (p: THREE.Vector3, withDoor = true) => {
   const r = Math.hypot(p.x, p.z)
   if (r > FLOOR_R) {
     p.x *= FLOOR_R / r
     p.z *= FLOOR_R / r
   }
   if (p.z < BACK_Z) p.z = BACK_Z
-  for (const [ox, oz, or] of OBSTACLES) {
-    const dx = p.x - ox
-    const dz = p.z - oz
-    const d = Math.hypot(dx, dz)
-    if (d < or + 0.35) {
-      const k = (or + 0.35) / (d || 0.001)
-      p.x = ox + dx * k
-      p.z = oz + dz * k
-    }
+  for (const o of STATICS) pushOut(p, o)
+  if (withDoor) pushOut(p, DOOR_STATIC)
+}
+
+/** Two actors collide when closer than ACTOR_DX in x AND ACTOR_DZ in z: depth overlaps visually from this camera. */
+export const ACTOR_DX = 1.0
+export const ACTOR_DZ = 1.5
+const isActor = (c: THREE.Object3D) => c.name.startsWith("pet-") || c.name.startsWith("human-")
+export const overlapsActor = (x: number, z: number, others: Iterable<THREE.Object3D>, self?: THREE.Object3D) => {
+  for (const c of others) {
+    if (c === self || !c.visible || !isActor(c)) continue
+    if (Math.abs(c.position.x - x) < ACTOR_DX && Math.abs(c.position.z - z) < ACTOR_DZ) return true
+  }
+  return false
+}
+
+/** Whether a floor point is free for an actor to stand on. */
+export const freeAt = (x: number, z: number, others: Iterable<THREE.Object3D>, self?: THREE.Object3D) => {
+  const p = new THREE.Vector3(x, 0, z)
+  const q = p.clone()
+  constrain(q)
+  return q.distanceTo(p) < 0.01 && !overlapsActor(x, z, others, self)
+}
+
+/**
+ * One shared occupancy rule for every actor (pets, visitor, penguins): the lower-ranked one
+ * yields. Rank: you 4, working/blocked pets and visitors 3, other penguins 2.5, asleep 2, idle 1.
+ */
+const separate = (node: THREE.Object3D, rank: number, id: string, dt: number) => {
+  const parent = node.parent
+  if (!parent) return
+  for (const c of parent.children) {
+    if (c === node || !c.visible || !isActor(c)) continue
+    const cr = c.userData.rank as number | undefined
+    if (cr === undefined) continue
+    const cid = String(c.userData.id ?? c.name)
+    if (!(rank < cr || (rank === cr && id < cid))) continue
+    const dx = node.position.x - c.position.x
+    const dz = node.position.z - c.position.z
+    const px = ACTOR_DX - Math.abs(dx)
+    const pz = ACTOR_DZ - Math.abs(dz)
+    if (px <= 0 || pz <= 0) continue
+    const speed = 2.6 * dt
+    if (px / ACTOR_DX < pz / ACTOR_DZ) node.position.x += (dx >= 0 ? 1 : -1) * Math.min(px, speed)
+    else node.position.z += (dz >= 0 ? 1 : -1) * Math.min(pz, speed)
   }
 }
 
@@ -178,6 +230,7 @@ export const PetLife = FrameLoop.step(
       let nameKey = first.name
       const mail = makeSprite(letterTexture(1), 0.5, 0.3)
       mail.position.set(0.62, 1.2, 0.1)
+      const dot = makeSprite(dotTexture(), 0.16, 0.16)
       let mailCount = 1
       const gear = makeSprite(gearTexture(), 0.42, 0.42)
       gear.position.set(-0.6, 1.2, 0)
@@ -190,7 +243,7 @@ export const PetLife = FrameLoop.step(
       cloud.center.set(0.5, 0)
       cloud.position.set(0, 1.7, 0)
       let cloudKey = ""
-      node.add(nameTag, mail, gear, drop, bubble, cloud, ...zs)
+      node.add(nameTag, mail, dot, gear, drop, bubble, cloud, ...zs)
 
       // guest state
       const sign = makeSprite(signTexture(first.visitor ? `from ${truncate(first.visitor.fromIgloo, 22)}` : ""), 1.5, 0.3)
@@ -203,20 +256,18 @@ export const PetLife = FrameLoop.step(
       let wasLeaving = false
       let leaveAt = 0
       let gone = false
-      const others2: Array<THREE.Object3D> = []
-      /** The guest spot, or the nearest spot at least 1.25 from every other pet. */
+      let spotChosen = false
+      /** The guest spot, or the nearest spot clear of every other actor and obstacle. */
       const freeSpot = () => {
-        others2.length = 0
-        if (node.parent) for (const c of node.parent.children) if (c !== node && c.name.startsWith("pet-") && c.visible) others2.push(c)
-        const ok = (v: THREE.Vector3) =>
-          Math.hypot(v.x, v.z) < FLOOR_R && v.z > BACK_Z && others2.every((o) => Math.hypot(o.position.x - v.x, o.position.z - v.z) >= 1.25) &&
-          Math.hypot(v.x - FIRE_POSITION.x, v.z - FIRE_POSITION.z) > 1.4
+        const kids = node.parent ? node.parent.children : []
+        const probe = new THREE.Vector3()
+        const ok = (v: THREE.Vector3) => freeAt(v.x, v.z, kids, node)
         if (ok(spot)) return spot
-        for (const r of [1.3, 2.0, 2.7]) {
-          for (let i = 0; i < 10; i++) {
-            const a = (i / 10) * Math.PI * 2
-            const v = new THREE.Vector3(GUEST_SPOT.x + Math.cos(a) * r, 0, GUEST_SPOT.z + Math.sin(a) * r)
-            if (ok(v)) return v
+        for (const r of [1.2, 1.9, 2.6, 3.3]) {
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * Math.PI * 2
+            probe.set(spot.x + Math.cos(a) * r, 0, spot.z + Math.sin(a) * r)
+            if (ok(probe)) return probe.clone()
           }
         }
         return spot
@@ -327,7 +378,7 @@ export const PetLife = FrameLoop.step(
         }
         if (gone) return
         if (egg) {
-          for (const sp of [mail, gear, drop, bubble, cloud, ...zs]) sp.visible = false
+          for (const sp of [mail, dot, gear, drop, bubble, cloud, ...zs]) sp.visible = false
           return
         }
         if (status !== lastStatus) {
@@ -342,6 +393,8 @@ export const PetLife = FrameLoop.step(
         const px0 = node.position.x
         let lookCam = false
         node.userData.status = status
+        node.userData.id = id
+        node.userData.rank = isGuest ? 3 : status === "working" || status === "blocked" ? 3 : status === "asleep" ? 2 : 1
         node.userData.guest = isGuest
         node.userData.arrived = guestArrived && !wasLeaving
         if (isGuest) {
@@ -357,7 +410,10 @@ export const PetLife = FrameLoop.step(
             heading = lerpAngle(heading, 0, Math.min(1, dt * 6))
             waveRz = Math.sin(t * 16) * 0.28
           } else if (path.length) {
-            if (path.length === 1 && !wasLeaving) path[0] = freeSpot()
+            if (path.length === 1 && !wasLeaving && !spotChosen) {
+              spotChosen = true
+              path[0] = freeSpot()
+            }
             const wp = path[0]!
             const dx = wp.x - node.position.x
             const dz = wp.z - node.position.z
@@ -411,9 +467,7 @@ export const PetLife = FrameLoop.step(
               const a = Math.random() * Math.PI * 2
               const r = 0.8 + Math.random() * (FLOOR_R - 0.8)
               const c = new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)
-              const probe = c.clone()
-              constrain(probe)
-              if (probe.distanceTo(c) < 0.01) target = c
+              if (freeAt(c.x, c.z, node.parent ? node.parent.children : [], node)) target = c
             }
             if (!target) wait = 1
           } else {
@@ -442,21 +496,11 @@ export const PetLife = FrameLoop.step(
         } else {
           heading = lerpAngle(heading, 0, Math.min(1, dt * 3))
         }
-        // keep roughly apart from other pets
-        if (node.parent) {
-          others.length = 0
-          for (const c of node.parent.children) if (c !== node && c.name.startsWith("pet-")) others.push(c)
-          for (const o of others) {
-            const dx = node.position.x - o.position.x
-            const dz = node.position.z - o.position.z
-            const d = Math.hypot(dx, dz)
-            if (d < 1.2 && d > 0.001 && status === "idle" && !isGuest) {
-              const push = (1.2 - d) * 1.8 * dt
-              node.position.x += (dx / d) * push
-              node.position.z += (dz / d) * push
-              if (d < 0.9) target = null
-            }
-          }
+        // one shared occupancy rule: yield to higher-ranked actors (screen-depth aware)
+        if (!isGuest) {
+          const before = node.position.x + node.position.z
+          separate(node, node.userData.rank as number, id, dt)
+          if (target && Math.abs(node.position.x + node.position.z - before) > 1e-4 && wait <= 0) target = null
         }
         if (!isGuest) constrain(node.position)
 
@@ -495,7 +539,10 @@ export const PetLife = FrameLoop.step(
         nameTag.position.x = 0
         sign.position.y = nameTag.visible ? nameTag.position.y + 0.3 : status === "asleep" ? 0.85 : 1.42
 
-        mail.visible = pet.unread > 0
+        // unread mail: a small dot, or the full badge only while hovered / selected
+        const lit = args().showName === true
+        mail.visible = pet.unread > 0 && lit
+        dot.visible = pet.unread > 0 && !lit
         if (mail.visible) {
           if (pet.unread !== mailCount) {
             mailCount = pet.unread
@@ -504,6 +551,7 @@ export const PetLife = FrameLoop.step(
           mail.position.y = (status === "asleep" ? 0.8 : 1.25) + Math.sin(t * 3 + phase) * 0.04
           mail.position.x = status === "asleep" ? 0.75 : 0.65
         }
+        if (dot.visible) dot.position.set(status === "asleep" ? 0.5 : 0.5, status === "asleep" ? 0.65 : 1.08, 0.1)
 
         gear.visible = status === "working"
         if (gear.visible) {
@@ -555,8 +603,11 @@ export const PetLife = FrameLoop.step(
           const k = 0.6 + 0.4 * pop
           const bt = bubble.material.map!.userData
           bubble.scale.set(bt.ww * k, bt.wh * k, 1)
-          bubble.position.y = (status === "asleep" ? 1.1 : isGuest ? 1.95 : 1.7) + Math.sin(t * 2) * 0.02
-        }
+          const base = (status === "asleep" ? 1.1 : isGuest ? 1.95 : 1.7) + Math.sin(t * 2) * 0.02
+          const pl = placeLabel(`b:${id}`, id, node.position.x, base, node.position.z, bt.ww * k, bt.wh * k, 4, dt)
+          bubble.position.set(pl.dx, base + pl.dy, 0)
+          bubble.material.opacity = Math.min(pop, out) * pl.opacity
+        } else dropLabel(`b:${id}`)
 
         // thought cloud: what the agent is working on
         const act = pet.activity && pet.status === "working" ? truncate(pet.activity, 44) : ""
@@ -567,9 +618,13 @@ export const PetLife = FrameLoop.step(
         }
         cloud.visible = !!act && !showBubble
         if (cloud.visible) {
-          cloud.position.y = 1.7 + Math.sin(t * 1.6 + phase) * 0.03
-          cloud.material.opacity = 1
-        }
+          const base = 1.75 + Math.sin(t * 1.6 + phase) * 0.03
+          const ct = cloud.material.map!.userData
+          const pl = placeLabel(`c:${id}`, id, node.position.x, base, node.position.z, ct.ww, ct.wh, lit ? 3 : 2, dt)
+          cloud.position.set(pl.dx, base + pl.dy, 0)
+          cloud.material.opacity = pl.opacity
+        } else dropLabel(`c:${id}`)
+        publishActor(id, node.visible ? rectAt(node.position.x, 0, node.position.z, 1.0, 1.45) : null)
       }
     })
 )
@@ -728,6 +783,7 @@ export const HumanLife = FrameLoop.step(
       node.position.copy(DOOR).multiplyScalar(0.92)
       node.position.y = 0
       node.userData.human = true
+      node.userData.id = first.id
       let still = 0
       let hface = 1
       const born = { t: -1 }
@@ -764,6 +820,7 @@ export const HumanLife = FrameLoop.step(
 
         target.set(h.x, 0, h.z)
         constrain(target)
+        node.userData.rank = h.isMe ? 4 : 2.5
         const dx = target.x - node.position.x
         const dz = target.z - node.position.z
         const d = Math.hypot(dx, dz)
@@ -776,6 +833,13 @@ export const HumanLife = FrameLoop.step(
           if (Math.abs(dx) > 0.01) hface = dx > 0 ? 1 : -1
           still = 0
         } else still += dt
+
+        // never stand in the fire or on another actor, even while walking past
+        if (age > 0.9) {
+          for (const o of STATICS) pushOut(node.position, o)
+          separate(node, node.userData.rank as number, first.id, dt)
+        }
+        publishActor(`human-${first.id}`, node.visible ? rectAt(node.position.x, 0, node.position.z, 0.9, 1.6) : null)
 
         const tt = t * 9 + phase
         const rock = walking ? Math.sin(tt) * 0.13 : 0
@@ -849,6 +913,8 @@ export const Orbit = FrameLoop.step(
         look.set(0, lookY, 0)
         node.position.set(Math.sin(curYaw) * Math.cos(p) * r, lookY + Math.sin(p) * r, Math.cos(curYaw) * Math.cos(p) * r)
         node.lookAt(look)
+        node.updateMatrixWorld()
+        Layout.camera = node as THREE.PerspectiveCamera
         if (Math.abs(yaw - curYaw) + Math.abs(pitch - curPitch) > 0.0005) frame.invalidate()
       }
     })

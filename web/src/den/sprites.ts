@@ -51,6 +51,18 @@ const roundRect = (g: CanvasRenderingContext2D, x: number, y: number, w: number,
   g.closePath()
 }
 
+/** A small unread-mail dot in the single warm accent. */
+export const dotTexture = () =>
+  tex("mail-dot", 48, 48, (g) => {
+    g.fillStyle = PALETTE.fire
+    g.strokeStyle = PALETTE.paper
+    g.lineWidth = 5
+    g.beginPath()
+    g.arc(24, 24, 15, 0, Math.PI * 2)
+    g.fill()
+    g.stroke()
+  })
+
 export const letterTexture = (count: number) =>
   tex(`mail:${Math.min(count, 9)}`, 160, 96, (g) => {
     g.fillStyle = PALETTE.paper
@@ -193,7 +205,7 @@ export const makeSprite = (map: THREE.Texture, w: number, h: number) => {
 
 const UI_FONT = "ui-rounded, 'SF Pro Rounded', system-ui, sans-serif"
 /** Screen px per world unit at the den's camera distance; labels keep a constant, legible size. */
-const PPU = 110
+const PPU = 150
 const DPR = 2
 
 interface LabelStyle {
