@@ -15,7 +15,7 @@ in
 
   languages.javascript = {
     enable = true;
-    package = pkgs.nodejs_22; # cf CLI needs node >= 22.18
+    package = pkgs.nodejs_26; # cf CLI needs node 26
     bun.enable = true;
   };
 
