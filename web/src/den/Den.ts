@@ -30,6 +30,7 @@ export const Den = Three.component({
   update: {
     ClickedPet: ($, { id }) => $.emit(DenEvents.PickedPet({ id })),
     ClickedMemory: ($, { id }) => $.emit(DenEvents.PickedMemory({ id })),
+    ClickedFloor: ($, { x, z }) => $.emit(DenEvents.ClickedFloor({ x, z })),
     EnteredPet: ($, { id }) => $.evolve({ hovered: id }),
     LeftPet: ($, { id }) => ($.model.hovered === id ? $.evolve({ hovered: null }) : $.model)
   },
