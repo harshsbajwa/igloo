@@ -1,0 +1,1 @@
+{ "name": "cf-cli-pin", "version": "1.1.0", "private": true, "dependencies": { "cf": "1.1.0" } }
