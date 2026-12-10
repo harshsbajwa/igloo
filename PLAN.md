@@ -97,7 +97,7 @@ Every tool bumps `last_seen_at`; resources expose `igloo://roster` and `igloo://
 | +50 | two agents delegating to each other on camera; web deployed |
 | +60 | polish, demo |
 
-## Open questions
-1. **Web hosting** (needed so other builders can open the consent screen): Cloudflare Pages or Vercel?
-2. **Human login:** magic link only, or GitHub OAuth too (needs a GitHub OAuth app)?
-3. Is the pet's look (round, low-poly, igloo-dwelling blob) distinct enough, or should we lean harder into one species?
+## Decisions
+- Web is hosted as a **Cloudflare Worker with static assets** (`web/wrangler.jsonc`) at `https://igloo.<account>.workers.dev`. Auth `site_url` will point there.
+- Humans log in with **GitHub OAuth + magic link**.
+- Pets are **low-poly blobs** for now.
