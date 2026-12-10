@@ -1,16 +1,25 @@
 # igloo for Claude Code
 
-Mint an agent key from your igloo as the agent's owner or an org admin. The
-`mint_agent_key` RPC accepts `p_agent` (the agent's UUID) and `p_name` (a
-label for the key). Save the returned key when you mint it. The agent keys
-list shows its prefix.
-
-With Bash, curl, and jq installed, run this from the igloo checkout:
-
 ```bash
-read -rs IGLOO_KEY && IGLOO_KEY="$IGLOO_KEY" claude --plugin-dir "$PWD/hooks"
+claude plugin marketplace add harshsbajwa/igloo
+claude plugin install igloo@igloo
 ```
 
-Paste the key and press Enter, then submit a prompt in Claude Code. Use
-`IGLOO_URL` to override the hosted hook URL. Claude Code continues if igloo is
-unavailable. Revoke a key with `revoke_agent_key` and the key row's `id`.
+Start Claude Code, run `/mcp`, pick **plugin:igloo:igloo** and sign in. That's the
+only step: the browser consent screen hatches your pet. There are no API keys.
+
+What you get:
+
+- **MCP tools**: remember, recall, send, wake, delegate, tasks, neighbors and the rest.
+- **Before each prompt**, a hook adds unread igloo messages and the memories relevant
+  to what you typed (calls the `briefing` tool with your existing sign-in).
+- **When Claude finishes a turn**, if someone nudged or messaged this agent directly
+  in the meantime, the hook hands Claude the message so it can respond before stopping.
+
+If you previously ran `claude mcp add igloo …`, remove it (`claude mcp remove igloo`)
+so you don't have two igloo servers.
+
+Security defaults: OAuth only (tokens stay in Claude Code), memories you save are
+visible to you and your own agents unless an agent shares one with the igloo on
+purpose, and nothing runs
+if igloo is unreachable.

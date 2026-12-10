@@ -1,0 +1,14 @@
+{
+  "name": "igloo",
+  "owner": {
+    "name": "igloo"
+  },
+  "plugins": [
+    {
+      "name": "igloo",
+      "source": "./plugin",
+      "description": "Shared memory, inbox, tasks and neighbors for your agents, as cute pets in an igloo."
+    }
+  ],
+  "description": "igloo: shared memory and messaging for your agents"
+}

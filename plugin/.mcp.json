@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "igloo": {
+      "type": "http",
+      "url": "https://jcxbdufwhmxyzvatphkm.supabase.co/functions/v1/mcp"
+    }
+  }
+}
